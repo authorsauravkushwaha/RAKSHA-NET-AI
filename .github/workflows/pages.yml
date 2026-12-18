@@ -1,10 +1,10 @@
 name: Deploy proposal site to Pages
 
 # Publishes the static RAKSHA-NET AI proposal (docs/index.html) to GitHub Pages.
-# configure-pages with enablement:true attempts to switch Pages on automatically
-# using this workflow's own pages:write token — no Settings toggle needed in the
-# common case. If org/repo policy blocks it, the job fails at that step; flip
-# Settings → Pages → Source to "GitHub Actions" once and re-run.
+# Pages must be enabled once in repository settings (Settings → Pages → Build
+# and deployment → Source: GitHub Actions). configure-pages reads that existing
+# configuration; it cannot create a Pages site when GitHub's integration token
+# lacks repository-admin permission.
 
 on:
   push:
@@ -39,13 +39,8 @@ jobs:
           diff -q index.html docs/index.html || { echo "::error::index.html and docs/index.html have drifted — copy docs/index.html to index.html"; exit 1; }
           touch _site/.nojekyll
 
-      - name: Enable Pages / extract site metadata
+      - name: Read Pages configuration
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
-          # Optional: a PAT with repo admin (stored as PAGES_ENABLEMENT_TOKEN)
-          # beats GITHUB_TOKEN if the automatic enablement below hits a permissions wall.
-          token: ${{ secrets.PAGES_ENABLEMENT_TOKEN || github.token }}
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
