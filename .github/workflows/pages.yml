@@ -47,5 +47,18 @@ jobs:
         with:
           path: _site
 
-      - name: Deploy to Pages
+      # The Actions artifact API is eventually consistent: deploy-pages has been
+      # observed failing with `No artifacts named "github-pages" were found`
+      # when it queries metadata moments after the upload. Give it time to
+      # propagate before the first deploy attempt.
+      - name: Wait for artifact metadata to propagate
+        run: sleep 20
+
+      - name: Deploy to Pages (attempt 1)
+        id: deploy-first
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Deploy to Pages (retry after artifact lookup race)
+        if: steps.deploy-first.outcome == 'failure'
         uses: actions/deploy-pages@v4
