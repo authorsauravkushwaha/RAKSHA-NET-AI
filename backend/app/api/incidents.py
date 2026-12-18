@@ -72,6 +72,9 @@ def patch_status(incident_id: str, body: IncidentStatusPatch, request: Request,
     i = db.query(CrashIncident).filter_by(id=incident_id).first()
     if not i:
         raise HTTPException(404, "Incident not found")
+    if body.state in ("VERIFIED", "FALSE_ALARM"):
+        raise HTTPException(409, "VERIFIED and FALSE_ALARM are set only through /verify and /reject "
+                                 "so the verification decision is recorded.")
     try:
         transition(i.state, body.state)
     except InvalidTransition as exc:

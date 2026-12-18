@@ -163,3 +163,34 @@ def test_openapi_loads(client):
     for path in ("/api/v1/auth/login", "/api/v1/risk/evaluate", "/api/v1/incidents",
                  "/api/v1/emergency/recommend", "/api/v1/simulation/start"):
         assert path in spec["paths"], path
+
+
+def test_assign_requires_verified_incident(client, dispatcher_token):
+    D = auth(dispatcher_token)
+    r = client.post("/api/v1/incidents", headers=D, json={
+        "lat": 22.31, "lng": 87.31, "description": "Test: suspected only, direct assign attempt",
+        "source": "manual", "signal_type": "manual_report", "signal_confidence": 0.3})
+    inc_id = r.json()["incident"]["id"]
+    amb = client.get("/api/v1/ambulances", headers=D).json()["ambulances"][0]
+    r = client.post("/api/v1/emergency/assign", headers=D,
+                    json={"incident_id": inc_id, "ambulance_id": amb["id"]})
+    assert r.status_code == 409
+
+
+def test_status_patch_cannot_bypass_verification(client, dispatcher_token):
+    D = auth(dispatcher_token)
+    r = client.post("/api/v1/incidents", headers=D, json={
+        "lat": 22.32, "lng": 87.32, "description": "Test: patch to VERIFIED must be refused",
+        "source": "manual", "signal_type": "manual_report", "signal_confidence": 0.3})
+    inc_id = r.json()["incident"]["id"]
+    r = client.patch(f"/api/v1/incidents/{inc_id}/status", headers=D, json={"state": "VERIFIED"})
+    assert r.status_code == 409
+
+
+def test_ws_hides_incidents_from_driver(client, driver_token, dispatcher_token):
+    with client.websocket_connect(f"/api/v1/ws/monitoring?token={driver_token}") as ws:
+        msg = ws.receive_json()
+        assert msg["incidents"] == []
+    with client.websocket_connect(f"/api/v1/ws/monitoring?token={dispatcher_token}") as ws:
+        msg = ws.receive_json()
+        assert isinstance(msg["incidents"], list)

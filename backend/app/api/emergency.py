@@ -98,6 +98,9 @@ def assign(body: AssignRequest, request: Request, db: Session = Depends(get_db),
     incident = db.query(CrashIncident).filter_by(id=body.incident_id).first()
     if not incident:
         raise HTTPException(404, "Incident not found")
+    if incident.state not in ("VERIFIED", "DISPATCH_PENDING", "ACKNOWLEDGED", "RESPONDING"):
+        raise HTTPException(409, f"Incident is {incident.state}; assignment requires a VERIFIED incident "
+                                 "(operator confirmation or >=2 independent signals).")
     ambulance = db.query(Ambulance).filter_by(id=body.ambulance_id).first()
     if not ambulance:
         raise HTTPException(404, "Ambulance not found")

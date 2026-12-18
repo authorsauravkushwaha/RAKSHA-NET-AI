@@ -21,6 +21,15 @@
 | OTP passwordless sign-in (driver flow) | ✅ Done (dev delivery) | SMS provider is a documented stub; `dev_otp` returned only outside production |
 | Free APIs: Open-Meteo live weather, OSM tiles, OSRM public routing, Groq/Gemini optional LLM shift brief | ✅ Done | All keyless or free-tier; weather + brief render on Overview; offline/keyless fallbacks explicit and labelled |
 
+## Hardening pass — 2026-12-18 (verified in sandbox)
+| Change | Evidence |
+|---|---|
+| `/emergency/assign` now refuses non-VERIFIED incidents (previously only `/recommend` did) | `test_assign_requires_verified_incident` |
+| `PATCH /incidents/{id}/status` can no longer set VERIFIED / FALSE_ALARM directly — only `/verify` and `/reject`, so the human decision is always recorded | `test_status_patch_cannot_bypass_verification` |
+| `/ws/monitoring` withholds incident coordinates from roles without `incidents:read` (e.g. DRIVER) | `test_ws_hides_incidents_from_driver` |
+| Backend: 50/50 pytest pass · Frontend: 13/13 vitest pass · `tsc -b && vite build` succeeds · `/api/docs` returns 200 | run locally this date |
+| Crash / emergency-routing scenarios executed through the Vite proxy against the live API; incidents reached DISPATCH_PENDING only after dual-signal verification | manual run |
+
 ## Not done / known gaps (honest list)
 | Gap | Severity | Next step |
 |---|---|---|

@@ -13,6 +13,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 
 from app.core.database import SessionLocal
+from app.core.roles import has_permission
 from app.core.security import decode_token
 from app.models import Alert, CrashIncident, TelemetryEvent
 from app.services.serialize import alert as alert_json, ts
@@ -23,9 +24,12 @@ router = APIRouter(tags=["realtime"])
 @router.websocket("/ws/monitoring")
 async def monitoring_ws(websocket: WebSocket):
     token = websocket.query_params.get("token", "")
-    if not decode_token(token, "access"):
+    payload = decode_token(token, "access")
+    if not payload:
         await websocket.close(code=4401, reason="Invalid token")
         return
+    # Incident coordinates are sensitive: only roles with incidents:read see them.
+    show_incidents = has_permission(payload.get("role", ""), "incidents:read")
     await websocket.accept()
     last_alert_ts = None
     last_incident_ts = None
@@ -47,7 +51,7 @@ async def monitoring_ws(websocket: WebSocket):
                 "telemetry_events_total": telemetry_count,
                 "alerts": [alert_json(a) for a in alerts],
                 "incidents": [{"id": i.id, "state": i.state, "lat": i.lat, "lng": i.lng,
-                               "updated_at": ts(i.updated_at)} for i in incidents],
+                               "updated_at": ts(i.updated_at)} for i in incidents] if show_incidents else [],
                 "new_alert": bool(newest_alert and newest_alert != last_alert_ts),
                 "new_incident": bool(newest_incident and newest_incident != last_incident_ts),
             }
