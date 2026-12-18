@@ -19,6 +19,7 @@
 | Global typo-tolerant search | ✅ Done | `/api/v1/search` — ES-gated; live fallback returned related hits for "Kharagpoor" |
 | Push-reveal loading UX (Reveal + Skeleton shimmer) | ✅ Done | `Reveal.tsx`, `Skeleton.tsx`; Overview + Login + Layout global search |
 | OTP passwordless sign-in (driver flow) | ✅ Done (dev delivery) | SMS provider is a documented stub; `dev_otp` returned only outside production |
+| Free APIs: Open-Meteo live weather, OSM tiles, OSRM public routing, Groq/Gemini optional LLM shift brief | ✅ Done | All keyless or free-tier; weather + brief render on Overview; offline/keyless fallbacks explicit and labelled |
 
 ## Not done / known gaps (honest list)
 | Gap | Severity | Next step |

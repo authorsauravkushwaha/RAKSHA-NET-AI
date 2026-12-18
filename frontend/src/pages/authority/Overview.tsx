@@ -2,6 +2,8 @@ import { useApi } from '../../lib/hooks';
 import { StatCard, PageHeader, Panel, ErrorBanner, Badge, DataTable, EmptyState, SimulatedTag } from '../../components/ui';
 import Reveal from '../../components/Reveal';
 import { SkeletonStatGrid } from '../../components/Skeleton';
+import WeatherCard from '../../components/WeatherCard';
+import AiBrief from '../../components/AiBrief';
 import { timeAgo, incidentStateBadge, riskColor } from '../../lib/format';
 import { Link } from 'react-router-dom';
 import type { CrashIncident, Alert } from '../../lib/types';
@@ -38,6 +40,24 @@ export default function Overview() {
           <p className="mt-2 text-[10px] text-inkdim">{data.measurement_note}</p>
         </Reveal>
       )}
+
+      {/* Live free-API layer: Open-Meteo weather + optional AI shift brief (Groq/Gemini free tier) */}
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <Reveal delay={120}><WeatherCard /></Reveal>
+        <Reveal delay={180}>
+          <AiBrief metrics={{
+            windowDays: data?.window_days ?? 30,
+            incidents: data?.incidents_window ?? 0,
+            incidentsVerified: data?.incidents_verified_window ?? 0,
+            nearMisses: data?.near_misses_window ?? 0,
+            highRisk: data?.current_high_risk_segments ?? 0,
+            critical: data?.current_critical_segments ?? 0,
+            falseAlarms: data?.false_alarms_window ?? 0,
+            ambulancesAvailable: data?.ambulances_available ?? 0,
+            alertsUnacknowledged: alerts?.alerts?.length ?? 0,
+          }} />
+        </Reveal>
+      </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-5">
         <Reveal delay={80} className="xl:col-span-3"><Panel title="Recent incidents" className="h-full"

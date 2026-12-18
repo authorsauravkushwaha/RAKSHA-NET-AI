@@ -1,4 +1,10 @@
 # Changelog
+## [1.2.0] — 2026-12-18
+### Added
+- **Free API layer** (`docs/free-apis.md`): Open-Meteo live corridor weather card on Overview (no key, explicit offline state), optional Groq/Gemini free-tier keys (browser-local only) powering a one-tap **AI shift brief** with a clearly-labelled on-device template fallback; Settings → Free APIs & AI panel.
+### Notes
+- No paid service is required anywhere; every external value is source-labelled. Preview tiles re-registered.
+
 ## [1.1.0] — 2026-12-18
 ### Added
 - **Redis auth tier** (login-adjacent everything): OTP request/verify (6-digit, hashed, ≤5 min TTL, ≤5 attempts, 60 s resend cooldown, 5 req/h/target) on `/auth/otp/*`; jti-stamped tokens with server-side **refresh rotation**; `logout` denylists the access token (optional `x-refresh-token`); new `logout-all` revokes all refresh sessions; fixed-window HTTP rate limiting (240/min/IP) now Redis-backed; cache-aside for `analytics/overview` (15 s TTL, `cached` flag in response).

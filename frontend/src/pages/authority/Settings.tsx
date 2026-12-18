@@ -1,5 +1,6 @@
 import { useApi } from '../../lib/hooks';
 import { Badge, ErrorBanner, Loading, PageHeader, Panel } from '../../components/ui';
+import { getGeminiKey, getGroqKey, setAiKey } from '../../lib/ai';
 
 interface ProfileResponse {
   country_profile: {
@@ -47,6 +48,28 @@ export default function Settings() {
                 ))}
               </div>
               <p className="mt-2 text-[9px] text-inkdim">Thresholds configurable via environment (RISK_THRESHOLD_*). Weights live in <code>app/services/risk_engine.py</code> (v1.0, versioned as riskcast-baseline-1.0).</p>
+            </Panel>
+            <Panel title="Free APIs & AI (browser-direct)">
+              <ul className="space-y-1.5 text-[10px]">
+                <li className="flex items-center justify-between gap-2"><span>Open-Meteo weather (no key)</span><Badge className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300">free · live</Badge></li>
+                <li className="flex items-center justify-between gap-2"><span>OpenStreetMap tiles + ODbL</span><Badge className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300">free</Badge></li>
+                <li className="flex items-center justify-between gap-2"><span>OSRM public routing (fallback-labelled)</span><Badge className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300">free</Badge></li>
+                <li className="flex items-center justify-between gap-2"><span>Groq / Gemini free-tier LLM (shift brief)</span><Badge className="border-cyan-400/40 bg-cyan-400/10 text-cyan-300">optional key</Badge></li>
+              </ul>
+              <div className="mt-3 space-y-2">
+                {([['groq', 'Groq API key', 'gsk_…'], ['gemini', 'Gemini API key', 'AIza…']] as const).map(([provider, label, ph]) => (
+                  <div key={provider}>
+                    <label htmlFor={`key-${provider}`} className="mb-1 block text-[8px] font-bold uppercase tracking-widest text-inkdim">{label}</label>
+                    <div className="flex gap-1.5">
+                      <input id={`key-${provider}`} type="password" autoComplete="off" placeholder={ph} defaultValue={provider === 'groq' ? getGroqKey() : getGeminiKey()}
+                        onChange={(e) => setAiKey(provider, e.target.value)}
+                        className="min-w-0 flex-1 rounded-md border border-edge bg-panel2 px-2 py-1.5 text-[10px] outline-none focus:border-accent" />
+                      <button onClick={() => setAiKey(provider, '')} className="rounded-md border border-edge px-2 py-1.5 text-[9px] uppercase tracking-widest text-inkdim hover:text-red-300">Clear</button>
+                    </div>
+                  </div>
+                ))}
+                <p className="text-[8px] leading-snug text-inkdim">Keys are stored <b>only in this browser</b> (localStorage), sent only to the provider's own API, and never reach the RAKSHA-NET backend. No key? The AI brief falls back to a clearly-labelled on-device template.</p>
+              </div>
             </Panel>
             <Panel title="Integrations">
               <ul className="space-y-1.5 text-[10px]">

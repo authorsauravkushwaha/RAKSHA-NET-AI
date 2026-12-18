@@ -58,6 +58,9 @@ data/           Schemas, provenance policy, synthetic fixtures.
   samples — i.e. it fits the rules, not the road). **No crash-prediction or mortality-reduction claim is made.**
 - No automatic emergency dialing, no enforcement, no fines — ever. Humans dispatch.
 
+## Free APIs wired in
+Open-Meteo (live corridor weather, no key) · OpenStreetMap tiles · OSRM public routing (optional live routes) · optional Groq/Gemini **free-tier** LLM keys (browser-local storage) powering the one-tap AI shift brief — with a clearly-labelled on-device template fallback. No paid service is required anywhere. See `docs/free-apis.md`.
+
 ## Data tier (polyglot persistence)
 PostgreSQL is the system of record. **Redis** powers login-adjacent state — OTPs (hashed, ≤5 min TTL), refresh-session rotation/denylist, HTTP rate limiting and the analytics cache-aside. **MongoDB** stores flexible evidence blobs (additive). **Cassandra** is the append-only telemetry sink (TTL 90 d). **Elasticsearch** drives typo-tolerant global search ("Kharagpoor" → Kharagpur); without ES the API serves a clearly-labelled local fuzzy matcher — never a bare "not found". **Neo4j** holds the derived segment↔incident↔asset relationship graph. Full placement matrix + degraded modes: `docs/architecture-data-tiers.md`. Dev boots with an in-memory Redis shim and all other stores disabled — demo works zero-infrastructure; compose provisions everything (`docker compose up`).
 
