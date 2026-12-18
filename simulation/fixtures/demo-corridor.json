@@ -1,0 +1,20 @@
+{
+  "comment": "Demonstration geography — West Bengal, India. ALL facilities are simulated. Not real operational resources.",
+  "segments": [
+    {"code": "WB-NH16-KM112-113", "name": "NH-16 Kharagpur Bypass — sharp curve", "limit_kmh": 80, "curvature": "sharp", "start": [22.3312, 87.3189], "end": [22.3391, 87.3275]},
+    {"code": "WB-NH16-KM114-115", "name": "NH-16 Medinipur approach — straight", "limit_kmh": 80, "curvature": "gentle", "start": [22.3455, 87.3340], "end": [22.3560, 87.3470]},
+    {"code": "WB-SH60-KM018-019", "name": "SH-60 Bhagawanpur junction — crossroad", "limit_kmh": 70, "curvature": "moderate", "start": [22.2970, 87.3890], "end": [22.2880, 87.3965]},
+    {"code": "WB-R042-KM003-004", "name": "Rural Road 42 Purba Medinipur — unlit stretch", "limit_kmh": 40, "curvature": "moderate", "start": [22.4110, 87.4520], "end": [22.4040, 87.4630]}
+  ],
+  "hospitals": [
+    {"name": "Medinipur Medical College & Hospital (DEMO)", "trauma": "I", "coords": [22.4246, 87.4343]},
+    {"name": "Kharagpur Sub-Divisional Hospital (DEMO)", "trauma": "II", "coords": [22.3301, 87.3225]},
+    {"name": "Bhagawanpur Rural Health Centre (DEMO)", "trauma": "III", "coords": [22.2975, 87.3901]},
+    {"name": "Contai District Hospital (DEMO)", "trauma": "II", "ed_available": false, "coords": [21.7815, 87.7531]}
+  ],
+  "ambulances": [
+    {"code": "AMB-01", "type": "advanced", "coords": [22.3420, 87.3310]},
+    {"code": "AMB-02", "type": "basic", "coords": [22.3020, 87.3880]},
+    {"code": "AMB-03", "type": "advanced", "coords": [22.4030, 87.4490]}
+  ]
+}
