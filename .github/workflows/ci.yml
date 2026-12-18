@@ -74,19 +74,23 @@ jobs:
       - name: Boot API in production mode and probe
         run: |
           cd backend
+          # fresh schema: the pytest step above seeded demo data into this database
+          python -m alembic downgrade base && python -m alembic upgrade head
           ENVIRONMENT=production OTP_PROVIDER=webhook OTP_WEBHOOK_URL=https://sms.example.org/send \
           CORS_ORIGINS=https://control.example.org HSTS_ENABLED=true SEED_DEMO_DATA=false \
           BOOTSTRAP_ADMIN_EMAIL=ops@example.org BOOTSTRAP_ADMIN_PASSWORD=ci-bootstrap-password-1 \
-          uvicorn app.main:app --host 127.0.0.1 --port 8000 & sleep 6
-          curl -sfi http://127.0.0.1:8000/api/v1/health | tee /tmp/h
-          grep -qi 'strict-transport-security' /tmp/h
-          grep -qi 'content-security-policy' /tmp/h
-          curl -sf http://127.0.0.1:8000/api/v1/openapi.json >/dev/null
-          # demo accounts must NOT exist; bootstrap admin must
-          curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/api/v1/auth/login -H 'content-type: application/json' \
-            -d '{"email":"authority@raksha-net.demo","password":"Authority@Raksha123"}' | grep -q 401
-          curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/api/v1/auth/login -H 'content-type: application/json' \
-            -d '{"email":"ops@example.org","password":"ci-bootstrap-password-1"}' | grep -q 200
+          uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/uvicorn.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/api/v1/health >/dev/null && break; sleep 1; done
+          fails=0
+          check() { if echo "$3" | grep -Eq "$2"; then echo "ok   $1"; else echo "::error title=prod-boot $1::expected /$2/ got: $(echo "$3" | tr '\n' ' ' | cut -c1-600)"; fails=$((fails+1)); fi; }
+          H=$(curl -si http://127.0.0.1:8000/api/v1/health | tr 'A-Z' 'a-z')
+          check health '"status":"ok"' "$H"
+          check hsts 'strict-transport-security' "$H"
+          check csp 'content-security-policy' "$H"
+          check openapi '^200$' "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/v1/openapi.json)"
+          check demo-login-refused '^401$' "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"authority@raksha-net.demo","password":"Authority@Raksha123"}')"
+          check bootstrap-login '^200$' "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"ops@example.org","password":"ci-bootstrap-password-1"}')"
+          [ "$fails" = "0" ] || { tail -30 /tmp/uvicorn.log | while read -r l; do echo "::error title=uvicorn::${l}"; done; exit 1; }
 
   frontend:
     runs-on: ubuntu-latest
@@ -195,7 +199,8 @@ jobs:
           TOKEN=$(echo "$LOGIN" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("access_token",""))' 2>/dev/null || true)
           check alembic-owned-schema '[0-9a-f]{12}' "$(docker compose -f deploy/docker-compose.prod.yml exec -T postgres psql -U raksha -d rakshanet -tAc 'select version_num from alembic_version')"
           check demo-reset-refused '^403$' "$(curl -sk -o /dev/null -w '%{http_code}' -X POST https://localhost/api/v1/simulation/reset -H "Authorization: Bearer $TOKEN")"
-          curl -sk --max-time 5 -D /tmp/ws -o /dev/null -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "https://localhost/api/v1/ws/monitoring?token=$TOKEN" || true
+          # WebSocket upgrade needs HTTP/1.1 (h2 has no Upgrade header; browsers do the same for wss://)
+          curl -sk --http1.1 --max-time 5 -D /tmp/ws -o /dev/null -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "https://localhost/api/v1/ws/monitoring?token=$TOKEN" || true
           check websocket-upgrade ' 101' "$(cat /tmp/ws)"
           RL=$(for i in $(seq 1 30); do curl -sk -o /dev/null -w '%{http_code}\n' -X POST https://localhost/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"a@b.cc","password":"x"}'; done | sort | uniq -c | tr '\n' ';')
           check edge-rate-limit '(503|429)' "$RL"
