@@ -1,6 +1,8 @@
-version: "3.9"
-
-# RAKSHA-NET AI — full stack for local/demo deployment.
+# RAKSHA-NET AI — local/demo stack.
+# Core: postgres + redis + backend + frontend. The optional analytics stores
+# (mongodb, cassandra, elasticsearch, neo4j) are behind `--profile extended`
+# so a demo boots in seconds:  docker compose up -d --build
+# Production: see deploy/docker-compose.prod.yml (TLS edge, hardened env).
 # PostGIS is included for FUTURE geospatial indexing; the current schema stores
 # lat/lng as floats (portable across SQLite/PostgreSQL) and needs no PostGIS.
 services:
@@ -8,7 +10,7 @@ services:
     image: postgis/postgis:16-3.4-alpine
     environment:
       POSTGRES_USER: raksha
-      POSTGRES_PASSWORD: raksha_dev_password   # CHANGE for any real deployment
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-raksha_dev_password}   # dev default; prod stack requires it set
       POSTGRES_DB: rakshanet
     volumes:
       - postgres-data:/var/lib/postgresql/data
@@ -35,6 +37,7 @@ services:
 
   # Flexible document store — evidence blobs, unstructured CV/sensor payloads (additive)
   mongodb:
+    profiles: ["extended"]
     image: mongo:7
     volumes:
       - mongo-data:/data/db
@@ -49,6 +52,7 @@ services:
   # Raw telemetry time-series (append-only, TTL 90d). Single-node dev ring; use a real
   # multi-node cluster for production.
   cassandra:
+    profiles: ["extended"]
     image: cassandra:4.1
     environment:
       CASSANDRA_CLUSTER_NAME: raksha-demo
@@ -66,6 +70,7 @@ services:
 
   # Typo-tolerant global search (fuzzy multi-match with did-you-mean suggestions)
   elasticsearch:
+    profiles: ["extended"]
     image: docker.elastic.co/elasticsearch/elasticsearch:8.12.2
     environment:
       discovery.type: single-node
@@ -83,6 +88,7 @@ services:
 
   # Relationship read model: segment↔sensor↔incident↔ambulance↔hospital
   neo4j:
+    profiles: ["extended"]
     image: neo4j:5-community
     environment:
       NEO4J_AUTH: neo4j/raksha_demo_password   # CHANGE for any real deployment
@@ -102,39 +108,31 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     environment:
-      ENVIRONMENT: production
+      ENVIRONMENT: ${ENVIRONMENT:-staging}   # "production" enforces the full hardening gate (see config.py)
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env (>=24 random chars)}
-      DATABASE_URL: postgresql+psycopg://raksha:raksha_dev_password@postgres:5432/rakshanet
+      DATABASE_URL: postgresql+psycopg://raksha:${POSTGRES_PASSWORD:-raksha_dev_password}@postgres:5432/rakshanet
       CORS_ORIGINS: http://localhost:8080
       COUNTRY_PROFILE: ${COUNTRY_PROFILE:-IN}
       OSRM_URL: ${OSRM_URL:-}
       MQTT_HOST: ${MQTT_HOST:-}
       REDIS_URL: redis://redis:6379/0
-      MONGO_URL: mongodb://mongodb:27017
-      MONGO_DB: rakshanet
-      CASSANDRA_HOSTS: cassandra
-      CASSANDRA_KEYSPACE: rakshanet
-      ELASTICSEARCH_URL: http://elasticsearch:9200
-      NEO4J_URI: bolt://neo4j:7687
-      NEO4J_USER: neo4j
-      NEO4J_PASSWORD: raksha_demo_password
+      # Optional stores — only reachable with `--profile extended`; empty => disabled.
+      MONGO_URL: ${MONGO_URL:-}
+      CASSANDRA_HOSTS: ${CASSANDRA_HOSTS:-}
+      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:-}
+      NEO4J_URI: ${NEO4J_URI:-}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-}
+      OTP_PROVIDER: ${OTP_PROVIDER:-webhook}
+      OTP_WEBHOOK_URL: ${OTP_WEBHOOK_URL:-https://example.invalid/otp}  # replace; demo value never delivers
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-raksha_dev_password}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-      mongodb:
-        condition: service_healthy
-      cassandra:
-        condition: service_healthy
-      elasticsearch:
-        condition: service_healthy
-      neo4j:
-        condition: service_healthy
     ports:
       - "8000:8000"
-    # Migrations on first boot, then serve. For demo simplicity the app also
-    # create_all()s as a safety net; production should rely on `alembic upgrade head`.
+    # Alembic first, then serve. create_all() is skipped when ENVIRONMENT=production.
     command: >
       sh -c "python -m alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
 

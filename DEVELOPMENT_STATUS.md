@@ -30,24 +30,42 @@
 | Backend: 50/50 pytest pass · Frontend: 13/13 vitest pass · `tsc -b && vite build` succeeds · `/api/docs` returns 200 | run locally this date |
 | Crash / emergency-routing scenarios executed through the Vite proxy against the live API; incidents reached DISPATCH_PENDING only after dual-signal verification | manual run |
 
+## Deployment hardening pass — 2026-12-18 (all verified by running, not by reading)
+| Gap previously listed | What was done | Evidence |
+|---|---|---|
+| Postgres path never run | Ran PostgreSQL 16.2 in the sandbox; `alembic upgrade head` on empty DB, `alembic check` (no drift), `downgrade base → upgrade head` round-trip; full suite 69/69 on Postgres + real Redis 6; CI job `backend-postgres` repeats all of it with PostGIS 16 + Redis 7 services | `.github/workflows/ci.yml`, this session |
+| Backend Docker image had no Postgres driver (compose pointed at `postgresql+psycopg://`) | Dockerfile now installs `requirements-prod.txt` | `backend/Dockerfile` |
+| No TLS / CSP / HSTS / rate limiting | `SecurityHeadersMiddleware` (CSP, XFO, nosniff, COOP, HSTS opt-in), `GlobalRateLimitMiddleware` (Redis fixed-window, separate auth/telemetry budgets, CIDR trusted proxies, RateLimit-* headers), request-ID correlation, tightened CORS methods/headers; nginx edge with TLS 1.2/1.3 + HSTS preload + CSP + limit_req | `backend/app/middleware/`, `deploy/nginx/`, `test_hardening.py` |
+| Production could boot with dev defaults | `production_problems()` refuses: dev SECRET_KEY, SQLite, missing Redis, http:// origins, OTP=log, disabled rate limit, implicit demo seed, no bootstrap admin; `create_all` skipped in production | `test_production_gate_*`, CI "Production boot gate" |
+| **Demo accounts with public passwords were seeded in production** (found during this pass) | `SEED_DEMO_DATA` gate (forced explicit in prod), `BOOTSTRAP_ADMIN_*` for first admin, demo *Reset* returns 403 when demo data is off (it wipes incident tables) | booted prod mode on Postgres: demo login 401, bootstrap login 200, reset 403, `roads=[]` |
+| OTP SMS stub | Real adapters: `webhook`, `msg91`, `twilio` over httpx; delivery failure → 502 and code discarded | `test_hardening.py` (mocked transports) |
+| OSRM public server dependency | `osrm` compose service (profile `routing`) + `deploy/osrm/prepare.sh` | `deploy/` |
+| Compose required Cassandra/ES/Neo4j/Mongo healthy to boot | moved behind `--profile extended`; lean prod compose added | `docker-compose.yml`, `deploy/docker-compose.prod.yml` |
+| Hardware never powered on | Protocol layer extracted to `raksha_protocol.h` (validation, payloads, back-off, offline queue); compiled with `g++ -Werror -fsanitize=address,undefined`, 40+ checks, payloads schema-validated; `.ino` now has NTP timestamps, non-blocking reconnect back-off, store-and-forward queue, radar edge counter. **Still not flashed to an ESP32** — pins/radio/sensors unproven | `hardware/esp32-firmware/host-test/run.sh`, CI job `firmware` |
+| No field data | Provenance contract at the API: `raw_source=real` requires non-simulated sensor + `observed_at` + method/calibration ref, audited to the attesting user; `GET /analytics/provenance` ledger (measured vs simulated, never merged); `scripts/pilot/ingest_field_csv.py` (refuses plate-like ids); `docs/pilot-protocol.md`. **Zero field rows exist — by design until a pilot runs** | `test_real_telemetry_requires_provenance`, migration `b7c1d2e3f4a5` |
+| Session refresh bug (found via server log) | client discarded the rotated refresh token and raced parallel refreshes → forced logouts; fixed with single in-flight refresh storing both tokens | `frontend/src/test/api-refresh.test.ts` |
+
+Totals this date: backend **69/69** (SQLite and Postgres+Redis), frontend **16/16**, `tsc -b && vite build` clean, firmware host test clean, production-mode boot verified.
+
 ## Not done / known gaps (honest list)
 | Gap | Severity | Next step |
 |---|---|---|
-| No TLS / CSP / HSTS; no rate limiting; bearer JWT in localStorage | 🔴 blocking public deploy | Ingress TLS + security headers; slowapi; httpOnly cookie refresh |
-| SQLite dev default; PostgreSQL path written but never run | 🟠 | `docker compose up` in CI with Postgres; run Alembic upgrade |
+| Bearer JWT in localStorage (XSS-exposed) | 🟠 | httpOnly cookie refresh token; CSP now limits blast radius |
 | Analytics window filtering in Python | 🟡 scale-limited | SQL windowing or TimescaleDB; add EXPLAIN review |
 | Frontend bundle ~855 kB; no code-splitting | 🟡 perf | Route-level React.lazy; target <300 kB initial |
 | Cassandra/Neo4j/Elasticsearch never run against real servers | 🟠 | Boot compose stack in CI; integration tests gated on env vars land with it |
-| OTP SMS provider is a stub (dev delivery only) | 🟠 | Integrate MSG91/Twilio-class gateway behind `otp_provider` setting |
+| OTP adapters tested only against mocked HTTP; no live gateway account | 🟡 | Smoke test with a real MSG91/Twilio sandbox before go-live |
 | Leaflet tiles need internet; degrade gracefully iframe | 🟡 | Fine on real networks; self-host tiles for air-gapped sites |
 | Duplicate LifeBridge assignment rows can appear in tracking | 🟡 cosmetic | Idempotency key on recommend/assign |
 | Driver SOS path built but never clicked end-to-end with backend | 🟠 | E2E (Playwright) for driver + dispatcher journeys |
-| Hardware never powered on; prices indicative only | 🟠 | Bench pilot: one ESP32 + DHT22 + radar; verify payload contract |
-| Metrics are synthetic-labelled; zero field validation | 🔴 cannot claim safety impact | Pilot proposal + ethics/IRB review; MoRTH/NHAI liaison |
+| Firmware shell (`.ino`) never flashed; prices indicative only | 🟠 | Bench: flash one ESP32, confirm payloads match host-test output |
+| Zero field data — all metrics describe the simulation | 🔴 cannot claim safety impact | Run `docs/pilot-protocol.md` at one site; ethics review; authority permission |
 | Camera CCTV integration unproven | 🟡 | Fixed-camera trial after homography calibration tooling |
 | No i18n wiring despite profile languages | 🟡 | react-intl or similar; bn/hi first |
 | Audit export not tested under adversarial input | 🟡 | Add fuzz test; export CSV/PDF story |
-| OSRM public demo server dependency if OSRM_URL set | 🟡 | Self-host OSRM for stability |
+| Self-hosted OSRM compose service not exercised here (no Docker in sandbox) | 🟡 | `deploy/osrm/prepare.sh` on a Docker host |
+
+| Docker images / compose stacks not built in this sandbox (no Docker daemon); compose files validated by CI only | 🟡 | first `docker compose -f deploy/docker-compose.prod.yml up --build` on a Docker host |
 
 ## Demo accounts (simulation)
 `authority@raksha-net.demo / Authority@Raksha123` · `dispatcher@raksha-net.demo / Dispatcher@Raksha123` · `driver@raksha-net.demo / Driver@Raksha123`
@@ -59,3 +77,5 @@
 - [ ] Incident-response drill with dispatch partners
 - [ ] Load test (k6) p95 < 300 ms at expected concurrency
 - [ ] Dependency audits clean (`pip audit`, `npm audit`)
+- [x] `pytest` green on PostgreSQL (sandbox 2026-12-18; CI job added)
+- [x] Production boot gate refuses unsafe config

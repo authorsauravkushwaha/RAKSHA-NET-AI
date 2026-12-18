@@ -11,11 +11,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
+from app.middleware import GlobalRateLimitMiddleware, RequestIdMiddleware, SecurityHeadersMiddleware
 from app.core.database import Base, SessionLocal, engine
 from app.api import (admin, ambulances, analytics, auth, emergency, evidence, hospitals,
                      incidents, near_miss, risk, roads, search, sensors, simulation,
                      alerts, users, ws)
-from app.services.seed import seed_all
+from app.services.seed import bootstrap_admin, seed_all, seed_roles
 
 settings = get_settings()
 logging.basicConfig(level=settings.log_level,
@@ -25,12 +26,21 @@ settings.validate_production()
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # Dev convenience: create tables if absent. Production deployments must run Alembic migrations.
-    Base.metadata.create_all(bind=engine)
+    # Dev/test convenience only. In production the schema authority is Alembic
+    # (`alembic upgrade head` runs before uvicorn — see deploy/docker-compose.yml).
+    if not settings.is_production:
+        Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        seed_all(db)
-        log.info("Seed baseline applied (idempotent). Demo accounts documented in README.")
+        seed_roles(db)
+        if settings.seed_demo_data:
+            seed_all(db)
+            log.warning("DEMO DATASET SEEDED — known-password demo accounts exist in this database. "
+                        "Set SEED_DEMO_DATA=false for any real deployment.")
+        if settings.bootstrap_admin_email and settings.bootstrap_admin_password:
+            if bootstrap_admin(db, settings.bootstrap_admin_email, settings.bootstrap_admin_password):
+                log.warning("Bootstrap SYSTEM_ADMIN created for %s — rotate the password after first login.",
+                            settings.bootstrap_admin_email)
     finally:
         db.close()
     yield
@@ -51,12 +61,21 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Order: outermost first. Request-ID -> security headers -> rate limit -> CORS -> app.
+app.add_middleware(RequestIdMiddleware)
+app.add_middleware(SecurityHeadersMiddleware, hsts=settings.hsts_enabled)
+app.add_middleware(GlobalRateLimitMiddleware,
+                   default_per_minute=settings.rate_limit_per_minute,
+                   auth_per_minute=settings.rate_limit_auth_per_minute,
+                   telemetry_per_minute=settings.rate_limit_telemetry_per_minute,
+                   trusted_proxies=settings.trusted_proxy_list)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    expose_headers=["X-Request-ID", "RateLimit-Limit", "RateLimit-Remaining", "Retry-After"],
 )
 
 
@@ -70,9 +89,10 @@ async def validation_handler(_: Request, exc: RequestValidationError):
 
 
 @app.exception_handler(Exception)
-async def unhandled_handler(_: Request, exc: Exception):
-    log.exception("unhandled error")
-    return JSONResponse(status_code=500, content={"detail": "Internal server error — see server logs"})
+async def unhandled_handler(request: Request, exc: Exception):
+    rid = getattr(request.state, "request_id", "")
+    log.exception("unhandled error request_id=%s", rid)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error", "request_id": rid})
 
 
 API_PREFIX = "/api/v1"

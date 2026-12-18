@@ -118,6 +118,10 @@ class TelemetryEvent(Base):
     lng = Column(Float, nullable=True)
     event_type = Column(String(32), default="vehicle")  # vehicle|speeding|braking|obstacle|weather|impact
     raw_source = Column(String(24), default="simulated")  # real|simulated|uploaded|estimated
+    # Producer timestamp (sensor clock / field instrument). created_at is server arrival time;
+    # they differ for store-and-forward replays and for CSV field ingests.
+    observed_at = Column(DateTime(timezone=True), nullable=True)
+    meta = Column(Text, default="{}")  # JSON: measurement method, calibration_ref, replayed, ...
     created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
 
 

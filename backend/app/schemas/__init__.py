@@ -85,6 +85,9 @@ class SensorCreate(BaseModel):
 class TelemetryIngest(BaseModel):
     sensor_code: str | None = None
     road_segment_id: str | None = None
+    road_segment_code: str | None = Field(default=None, max_length=64)
+    observed_at: datetime | None = None          # producer timestamp; required for raw_source=real
+    meta: dict[str, Any] = Field(default_factory=dict)
     vehicle_track_id: str | None = Field(default=None, max_length=64)
     vehicle_type: str = Field(default="unknown", max_length=32)
     speed_kmh: float | None = Field(default=None, ge=0, le=350)

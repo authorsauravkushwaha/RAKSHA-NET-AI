@@ -2,8 +2,10 @@ FROM python:3.11-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
-COPY backend/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+# requirements-prod.txt layers the PostgreSQL driver (psycopg) and paho-mqtt on
+# top of the base requirements. The base file alone cannot talk to Postgres.
+COPY backend/requirements.txt backend/requirements-prod.txt ./
+RUN pip install --no-cache-dir -r requirements-prod.txt
 COPY backend/ ./
 RUN useradd -r -u 10001 raksha && chown -R raksha /app
 USER raksha
