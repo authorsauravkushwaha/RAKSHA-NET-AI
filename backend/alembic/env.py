@@ -22,10 +22,22 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
+# Tables owned by extensions (PostGIS installs spatial_ref_sys in public) are not
+# ours to create or drop; without this `alembic check` reports drift on PostGIS images.
+EXTENSION_TABLES = {"spatial_ref_sys", "geography_columns", "geometry_columns", "raster_columns",
+                    "raster_overviews", "layer", "topology"}
+
+
+def include_object(obj, name, type_, reflected, compare_to):
+    if type_ == "table" and name in EXTENSION_TABLES:
+        return False
+    return True
+
 
 def run_migrations_offline() -> None:
     context.configure(url=config.get_main_option("sqlalchemy.url"),
                       target_metadata=target_metadata, literal_binds=True,
+                      include_object=include_object,
                       dialect_opts={"paramstyle": "named"})
     with context.begin_transaction():
         context.run_migrations()
@@ -37,7 +49,8 @@ def run_migrations_online() -> None:
         prefix="sqlalchemy.", poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(connection=connection, target_metadata=target_metadata,
+                          include_object=include_object)
         with context.begin_transaction():
             context.run_migrations()
 
