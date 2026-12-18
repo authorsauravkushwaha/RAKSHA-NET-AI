@@ -1,0 +1,10 @@
+{
+  "name": "RAKSHA-NET AI Driver",
+  "short_name": "RAKSHA-NET",
+  "description": "Driver hazard alerts and SOS for RAKSHA-NET AI (simulation).",
+  "start_url": "/driver",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#0b1220",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

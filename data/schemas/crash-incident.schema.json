@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raksha-net.dev/schemas/crash-incident.json",
+  "title": "CrashIncident",
+  "type": "object",
+  "required": ["state", "confidence"],
+  "properties": {
+    "state": {"type": "string", "enum": ["NORMAL", "SUSPECTED", "CORROBORATING", "VERIFIED", "DISPATCH_PENDING", "ACKNOWLEDGED", "RESPONDING", "RESOLVED", "FALSE_ALARM"]},
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "segment_code": {"type": "string"},
+    "lat": {"type": "number"},
+    "lng": {"type": "number"}
+  }
+}

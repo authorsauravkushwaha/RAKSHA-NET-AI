@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import cast, Date, func
+from sqlalchemy.orm import Session
+
+from app.api.deps import require_permission
+from app.core.database import get_db
+from app.models import (Ambulance, CrashIncident, EmergencyAssignment, NearMissEvent,
+                        RiskAssessment, RoadSegment, Alert)
+from app.services.cache import cache_get, cache_set
+
+router = APIRouter(prefix="/analytics", tags=["analytics"])
+
+
+def _days_ago(n: int) -> datetime:
+    return datetime.now(timezone.utc) - timedelta(days=n)
+
+
+@router.get("/overview")
+def overview(days: int = 30, db: Session = Depends(get_db),
+             user=Depends(require_permission("analytics:read"))):
+    cache_key = f"analytics:overview:{days}"
+    cached = cache_get(cache_key)
+    if cached is not None:
+        cached["cached"] = True
+        return cached
+    since = _days_ago(days)
+    segments = db.query(RoadSegment).count()
+    # latest assessment per segment
+    seg_rows = db.query(RoadSegment.id).all()
+    high_risk = critical = 0
+    for (seg_id,) in seg_rows:
+        latest = (db.query(RiskAssessment).filter_by(road_segment_id=seg_id)
+                  .order_by(RiskAssessment.created_at.desc()).first())
+        if latest:
+            if latest.risk_score >= 76:
+                critical += 1
+            elif latest.risk_score >= 51:
+                high_risk += 1
+    speed_events = (db.query(func.count(RiskAssessment.id))
+                    .filter(RiskAssessment.created_at >= since, RiskAssessment.risk_score >= 51).scalar() or 0)
+    near_misses = db.query(func.count(NearMissEvent.id)).filter(NearMissEvent.created_at >= since).scalar() or 0
+    incidents = db.query(func.count(CrashIncident.id)).filter(CrashIncident.created_at >= since).scalar() or 0
+    verified = db.query(func.count(CrashIncident.id)).filter(
+        CrashIncident.created_at >= since,
+        CrashIncident.state.in_(["VERIFIED", "DISPATCH_PENDING", "ACKNOWLEDGED", "RESPONDING", "RESOLVED"])).scalar() or 0
+    false_alarms = db.query(func.count(CrashIncident.id)).filter(
+        CrashIncident.created_at >= since, CrashIncident.state == "FALSE_ALARM").scalar() or 0
+    ambulances_available = db.query(func.count(Ambulance.id)).filter(Ambulance.availability == "available").scalar() or 0
+    emergency_alerts = db.query(func.count(Alert.id)).filter(
+        Alert.created_at >= since, Alert.level.in_(["danger", "critical"])).scalar() or 0
+    result = {
+        "window_days": days,
+        "monitored_segments": segments,
+        "current_high_risk_segments": high_risk,
+        "current_critical_segments": critical,
+        "high_risk_assessments_window": speed_events,
+        "near_misses_window": near_misses,
+        "incidents_window": incidents,
+        "incidents_verified_window": verified,
+        "false_alarms_window": false_alarms,
+        "ambulances_available": ambulances_available,
+        "emergency_alerts_window": emergency_alerts,
+        "measurement_note": "Counts above are measured from stored events (mostly simulated in demo). "
+                            "No lives-saved or crash-reduction percentages are reported — see docs/limitations.",
+    }
+    cache_set(cache_key, result, ttl_seconds=15)
+    result["cached"] = False
+    return result
+
+
+@router.get("/road-risk")
+def road_risk(db: Session = Depends(get_db), user=Depends(require_permission("analytics:read"))):
+    from app.services import serialize
+    out = []
+    for seg in db.query(RoadSegment).all():
+        latest = (db.query(RiskAssessment).filter_by(road_segment_id=seg.id)
+                  .order_by(RiskAssessment.created_at.desc()).first())
+        assessments = (db.query(func.count(RiskAssessment.id)).filter_by(road_segment_id=seg.id).scalar() or 0)
+        near = db.query(func.count(NearMissEvent.id)).filter_by(road_segment_id=seg.id).scalar() or 0
+        out.append({"segment": serialize.road_segment(seg),
+                    "latest_assessment": serialize.risk_assessment(latest) if latest else None,
+                    "total_assessments": assessments, "near_misses": near})
+    return {"segments": out}
+
+
+def _daily_counts(model, date_col, days: int, db: Session, extra_filter=None):
+    since = _days_ago(days)
+    q = db.query(cast(date_col, Date).label("day"), func.count().label("count")).filter(date_col >= since)
+    if extra_filter is not None:
+        q = q.filter(extra_filter)
+    rows = q.group_by("day").order_by("day").all()
+    return [{"day": str(r.day), "count": r.count} for r in rows]
+
+
+@router.get("/near-miss-trends")
+def near_miss_trends(days: int = 30, db: Session = Depends(get_db),
+                     user=Depends(require_permission("analytics:read"))):
+    by_day = _daily_counts(NearMissEvent, NearMissEvent.created_at, days, db)
+    by_type = dict(db.query(NearMissEvent.event_type, func.count())
+                   .filter(NearMissEvent.created_at >= _days_ago(days))
+                   .group_by(NearMissEvent.event_type).all())
+    by_severity = dict(db.query(NearMissEvent.severity, func.count())
+                       .filter(NearMissEvent.created_at >= _days_ago(days))
+                       .group_by(NearMissEvent.severity).all())
+    return {"window_days": days, "by_day": by_day, "by_type": by_type, "by_severity": by_severity}
+
+
+@router.get("/incident-trends")
+def incident_trends(days: int = 30, db: Session = Depends(get_db),
+                    user=Depends(require_permission("analytics:read"))):
+    by_day = _daily_counts(CrashIncident, CrashIncident.created_at, days, db)
+    by_state = dict(db.query(CrashIncident.state, func.count())
+                    .filter(CrashIncident.created_at >= _days_ago(days))
+                    .group_by(CrashIncident.state).all())
+    return {"window_days": days, "by_day": by_day, "by_state": by_state}
+
+
+@router.get("/response-performance")
+def response_performance(days: int = 90, db: Session = Depends(get_db),
+                         user=Depends(require_permission("analytics:read"))):
+    since = _days_ago(days)
+    # Detection -> acknowledgement latency (simulated clock in demo; measured from stored timestamps)
+    acked = db.query(CrashIncident).filter(
+        CrashIncident.created_at >= since, CrashIncident.acknowledged_at.isnot(None)).all()
+    ack_deltas = [(i.acknowledged_at.replace(tzinfo=timezone.utc) - i.created_at.replace(tzinfo=timezone.utc)).total_seconds() / 60 for i in acked]
+    resolved = db.query(CrashIncident).filter(
+        CrashIncident.created_at >= since, CrashIncident.resolved_at.isnot(None)).all()
+    res_deltas = [(i.resolved_at.replace(tzinfo=timezone.utc) - i.created_at.replace(tzinfo=timezone.utc)).total_seconds() / 60 for i in resolved]
+    assignments = db.query(EmergencyAssignment).filter(EmergencyAssignment.created_at >= since).all()
+    live_routes = sum(1 for a in assignments if a.route_live)
+    false_alarms = db.query(func.count(CrashIncident.id)).filter(
+        CrashIncident.created_at >= since, CrashIncident.state == "FALSE_ALARM").scalar() or 0
+    total_incidents = db.query(func.count(CrashIncident.id)).filter(CrashIncident.created_at >= since).scalar() or 0
+
+    def _avg(xs):
+        return round(sum(xs) / len(xs), 2) if xs else None
+
+    return {
+        "window_days": days,
+        "avg_detection_to_ack_minutes": _avg(ack_deltas),
+        "avg_detection_to_resolution_minutes": _avg(res_deltas),
+        "assignments_total": len(assignments),
+        "assignments_with_live_routes": live_routes,
+        "routes_simulated": len(assignments) - live_routes,
+        "false_alarms": false_alarms,
+        "total_incidents": total_incidents,
+        "false_alarm_rate": round(false_alarms / total_incidents, 3) if total_incidents else None,
+        "measurement_note": "Latency figures are computed from stored timestamps. In the demo these derive from "
+                            "simulated scenarios; they demonstrate the measurement pipeline, not real-world response times.",
+    }

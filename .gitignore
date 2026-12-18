@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+# Node
+node_modules/
+dist/
+.vite/
+# Env / secrets
+.env
+.env.local
+*.pem
+# Data / runtime
+*.db
+*.sqlite3
+backend/rakshanet.db
+uploads/
+logs/
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+# Trained model artifacts (regenerate via ai-engine/training/train_risk_model.py)
+ai-engine/training/artifacts/model.joblib
+gateway-buffer.db
+
+# SQLite WAL sidecars & TS build cache
+backend/rakshanet.db-shm
+backend/rakshanet.db-wal
+*.tsbuildinfo

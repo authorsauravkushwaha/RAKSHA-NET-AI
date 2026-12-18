@@ -1,0 +1,6 @@
+# Production-only extras layered on the base requirements.
+-r requirements.txt
+psycopg[binary]>=3.1
+psycopg2-binary>=2.9
+redis>=5.0
+paho-mqtt>=2.0

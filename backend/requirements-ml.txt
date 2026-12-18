@@ -1,0 +1,6 @@
+# Optional: reproducible RiskCast experiment pipeline. NOT required to run the app.
+-r requirements.txt
+numpy>=1.26,<3.0
+scikit-learn>=1.4
+joblib>=1.3
+opencv-python-headless>=4.9
