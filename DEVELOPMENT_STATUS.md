@@ -47,6 +47,15 @@
 
 Totals this date: backend **69/69** (SQLite and Postgres+Redis), frontend **16/16**, `tsc -b && vite build` clean, firmware host test clean, production-mode boot verified.
 
+## GitHub Actions verification — 2026-12-18, run [50354045193](https://github.com/authorsauravkushwaha/RAKSHA-NET-AI/actions/runs/50354045193) — 8/8 jobs green
+| Previously "never built/run here" | Now proven on a runner |
+|---|---|
+| Docker images / compose stack | `stack-smoke`: builds backend + TLS edge images, boots Postgres 16 + Redis 7 + backend + nginx with a self-signed cert, `--wait` healthy; probes through HTTPS: health, HSTS/CSP/XFO, HTTP→HTTPS 301, dashboard HTML, demo login 401, bootstrap admin 200, Alembic-owned schema, demo reset 403, WebSocket 101 via nginx, edge rate limit 503s, `/api/docs` 200 |
+| Firmware for the ESP32 target | `firmware-esp32`: `arduino-cli compile --fqbn esp32:esp32:esp32` on arduino-esp32 **2.0.17 and 3.1.1**; `.bin` artifacts 537 kB / 1.29 MB uploaded. Still **not flashed** — a bench must confirm pins, radio and sensors |
+| Postgres + Redis path | `backend-postgres`: upgrade/check/round-trip + 69 tests + production-mode boot probe on PostGIS 16 image (drift check now ignores extension-owned tables) |
+
+Things the runner found that the sandbox could not: PostGIS `spatial_ref_sys` drift false-positive; arduino-cli sketch-folder naming; nothing else — the stack booted first time.
+
 ## Not done / known gaps (honest list)
 | Gap | Severity | Next step |
 |---|---|---|
@@ -58,14 +67,13 @@ Totals this date: backend **69/69** (SQLite and Postgres+Redis), frontend **16/1
 | Leaflet tiles need internet; degrade gracefully iframe | 🟡 | Fine on real networks; self-host tiles for air-gapped sites |
 | Duplicate LifeBridge assignment rows can appear in tracking | 🟡 cosmetic | Idempotency key on recommend/assign |
 | Driver SOS path built but never clicked end-to-end with backend | 🟠 | E2E (Playwright) for driver + dispatcher journeys |
-| Firmware shell (`.ino`) never flashed; prices indicative only | 🟠 | Bench: flash one ESP32, confirm payloads match host-test output |
+| Firmware compiles for target (CI artifact) but never flashed; prices indicative only | 🟠 | Bench: flash the CI `.bin`, confirm payloads match host-test output |
 | Zero field data — all metrics describe the simulation | 🔴 cannot claim safety impact | Run `docs/pilot-protocol.md` at one site; ethics review; authority permission |
 | Camera CCTV integration unproven | 🟡 | Fixed-camera trial after homography calibration tooling |
 | No i18n wiring despite profile languages | 🟡 | react-intl or similar; bn/hi first |
 | Audit export not tested under adversarial input | 🟡 | Add fuzz test; export CSV/PDF story |
-| Self-hosted OSRM compose service not exercised here (no Docker in sandbox) | 🟡 | `deploy/osrm/prepare.sh` on a Docker host |
+| OSRM service defined but not booted in CI (needs an OSM extract) | 🟡 | run `deploy/osrm/prepare.sh` with a small Geofabrik extract in a nightly job |
 
-| Docker images / compose stacks not built in this sandbox (no Docker daemon); compose files validated by CI only | 🟡 | first `docker compose -f deploy/docker-compose.prod.yml up --build` on a Docker host |
 
 ## Demo accounts (simulation)
 `authority@raksha-net.demo / Authority@Raksha123` · `dispatcher@raksha-net.demo / Dispatcher@Raksha123` · `driver@raksha-net.demo / Driver@Raksha123`
