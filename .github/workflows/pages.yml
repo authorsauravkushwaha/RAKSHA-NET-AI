@@ -1,0 +1,56 @@
+name: Deploy proposal site to Pages
+
+# Publishes the static RAKSHA-NET AI proposal (docs/index.html) to GitHub Pages.
+# configure-pages with enablement:true attempts to switch Pages on automatically
+# using this workflow's own pages:write token — no Settings toggle needed in the
+# common case. If org/repo policy blocks it, the job fails at that step; flip
+# Settings → Pages → Source to "GitHub Actions" once and re-run.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'docs/index.html'
+      - 'docs/.nojekyll'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stage site (single index.html, no Jekyll)
+        run: |
+          mkdir -p _site
+          # Root copy is canonical for the user-site convention; keep it in sync with docs/.
+          cp index.html _site/index.html
+          diff -q index.html docs/index.html || { echo "::error::index.html and docs/index.html have drifted — copy docs/index.html to index.html"; exit 1; }
+          touch _site/.nojekyll
+
+      - name: Enable Pages / extract site metadata
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+          # Optional: a PAT with repo admin (stored as PAGES_ENABLEMENT_TOKEN)
+          # beats GITHUB_TOKEN if the automatic enablement below hits a permissions wall.
+          token: ${{ secrets.PAGES_ENABLEMENT_TOKEN || github.token }}
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to Pages
+        uses: actions/deploy-pages@v4

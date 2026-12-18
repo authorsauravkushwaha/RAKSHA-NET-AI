@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RAKSHA-NET AI — Predictive Road Safety for Rural India | Pilot Proposal</title>
+<meta name="description" content="Solar-powered roadside safety nodes, AI risk intelligence, rural speed management, pilot plan with honest impact metrics, and a responsible deployment model. Demonstration proposal — all figures are design targets, not measured results." />
+<style>
+:root{
+  --navy-950:#040d1d; --navy-900:#071228; --navy-850:#0a1730; --navy-800:#0e1f3d; --navy-700:#16294d;
+  --edge:#1d3357; --edge-soft:rgba(148,184,226,.14);
+  --emerald:#10b981; --emerald-bright:#34d399; --emerald-dim:#0e6e54; --emerald-glow:rgba(16,185,129,.35);
+  --ink:#e8eefb; --ink-dim:#9db1d3; --ink-faint:#64748f;
+  --gold:#f5c76a;
+  --radius:18px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  background:var(--navy-950); color:var(--ink);
+  font-family:"Inter","Segoe UI",system-ui,-apple-system,sans-serif;
+  line-height:1.6; overflow-x:hidden;
+}
+::selection{background:var(--emerald);color:var(--navy-950)}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace}
+.container{width:min(1180px,100% - 3rem);margin-inline:auto}
+
+/* ---------- top bar ---------- */
+.topbar{
+  position:fixed;inset:0 0 auto 0;z-index:50;height:58px;
+  backdrop-filter:blur(14px);background:rgba(4,13,29,.72);
+  border-bottom:1px solid var(--edge-soft);
+  transform:translateY(-100%);opacity:0;transition:all .45s ease;
+}
+.topbar.visible{transform:translateY(0);opacity:1}
+.topbar-inner{height:58px;display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.brand{display:flex;align-items:center;gap:.6rem;text-decoration:none;color:inherit}
+.brand svg{width:30px;height:30px}
+.brand b{font-size:.86rem;letter-spacing:.08em}
+.brand small{display:block;font-size:.55rem;letter-spacing:.22em;color:var(--emerald-bright);text-transform:uppercase}
+.nav-links{display:flex;gap:1.1rem;font-size:.72rem;letter-spacing:.06em}
+.nav-links a{color:var(--ink-dim);text-decoration:none;text-transform:uppercase;transition:color .25s}
+.nav-links a:hover{color:var(--emerald-bright)}
+@media(max-width:900px){.nav-links{display:none}}
+
+/* ---------- hero ---------- */
+.hero{
+  position:relative;min-height:96vh;display:flex;flex-direction:column;justify-content:center;
+  overflow:hidden;padding:90px 0 60px;
+  background:
+    radial-gradient(1100px 600px at 85% -10%, rgba(16,185,129,.16), transparent 55%),
+    radial-gradient(800px 500px at -10% 110%, rgba(16,185,129,.10), transparent 55%),
+    linear-gradient(180deg,#050e1f 0%, #040d1d 100%);
+}
+.hero::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background-image:linear-gradient(rgba(148,184,226,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(148,184,226,.05) 1px,transparent 1px);
+  background-size:56px 56px;mask-image:radial-gradient(ellipse 90% 70% at 50% 40%,black 30%,transparent 75%)}
+.hero-inner{position:relative;z-index:1;display:grid;grid-template-columns:1.15fr .85fr;gap:3rem;align-items:center}
+@media(max-width:1000px){.hero-inner{grid-template-columns:1fr}}
+.eyebrow{display:inline-flex;align-items:center;gap:.55rem;border:1px solid rgba(52,211,153,.35);color:var(--emerald-bright);
+  border-radius:999px;padding:.32rem .9rem;font-size:.64rem;letter-spacing:.24em;text-transform:uppercase;background:rgba(16,185,129,.07)}
+.eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--emerald-bright);box-shadow:0 0 12px var(--emerald-glow);animation:blink 2.2s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
+h1.hero-title{font-size:clamp(2.6rem,5.4vw,4.1rem);line-height:1.04;letter-spacing:-.02em;font-weight:800;margin:1.3rem 0 1.1rem}
+.hero-title .em{color:transparent;background:linear-gradient(100deg,#34d399 0%,#10b981 40%,#a7f3d0 100%);-webkit-background-clip:text;background-clip:text}
+.hero-lede{max-width:34rem;color:var(--ink-dim);font-size:1.05rem}
+.hero-ctas{display:flex;gap:.8rem;margin-top:1.6rem;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:.5rem;border-radius:12px;padding:.78rem 1.35rem;font-size:.78rem;
+  letter-spacing:.14em;text-transform:uppercase;font-weight:700;text-decoration:none;transition:all .25s;border:1px solid transparent}
+.btn-primary{background:var(--emerald);color:#032b1e;box-shadow:0 0 0 1px rgba(52,211,153,.5),0 10px 40px rgba(16,185,129,.28)}
+.btn-primary:hover{transform:translateY(-2px);background:var(--emerald-bright)}
+.btn-ghost{border-color:var(--edge);color:var(--ink-dim)}
+.btn-ghost:hover{border-color:var(--emerald);color:var(--emerald-bright)}
+.hero-stats{display:flex;gap:2.2rem;margin-top:2.4rem;border-top:1px solid var(--edge-soft);padding-top:1.4rem;flex-wrap:wrap}
+.hero-stats div b{display:block;font-size:1.45rem;color:var(--emerald-bright);letter-spacing:-.01em}
+.hero-stats div span{font-size:.62rem;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-faint)}
+
+/* ---------- node diagram card ---------- */
+.node-card{background:linear-gradient(165deg,var(--navy-850),var(--navy-900));border:1px solid var(--edge);
+  border-radius:var(--radius);padding:1.1rem 1.2rem 1.2rem;box-shadow:0 30px 80px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.04)}
+.node-card h3{font-size:.68rem;letter-spacing:.26em;text-transform:uppercase;color:var(--ink-dim);display:flex;justify-content:space-between;margin-bottom:.6rem}
+.node-card h3 span{color:var(--emerald-bright)}
+.node-meta{display:flex;gap:1.1rem;margin-top:.7rem;font-size:.68rem;color:var(--ink-dim);border-top:1px solid var(--edge-soft);padding-top:.7rem}
+.node-meta b{color:var(--ink)}
+
+/* ---------- sections ---------- */
+section{padding:84px 0;position:relative}
+.section-head{display:flex;align-items:flex-start;gap:1.4rem;margin-bottom:2.2rem;border-bottom:1px solid var(--edge-soft);padding-bottom:1.4rem}
+.section-num{font-size:.7rem;color:var(--emerald-bright);letter-spacing:.3em;border:1px solid rgba(52,211,153,.4);
+  border-radius:10px;padding:.5rem .7rem;font-family:ui-monospace,monospace}
+h2{font-size:clamp(1.6rem,3vw,2.3rem);letter-spacing:-.02em;font-weight:800;line-height:1.15}
+.section-sub{color:var(--ink-dim);margin-top:.5rem;max-width:52rem;font-size:.94rem}
+
+.grid{display:grid;gap:1.1rem}
+.g-2{grid-template-columns:1fr 1fr}.g-3{grid-template-columns:repeat(3,1fr)}.g-4{grid-template-columns:repeat(4,1fr)}
+@media(max-width:1000px){.g-3,.g-4{grid-template-columns:1fr 1fr}}
+@media(max-width:700px){.g-2,.g-3,.g-4{grid-template-columns:1fr}}
+
+.card{background:var(--navy-850);border:1px solid var(--edge);border-radius:var(--radius);padding:1.4rem;
+  transition:transform .35s ease,border-color .35s ease,box-shadow .35s ease}
+.card:hover{transform:translateY(-4px);border-color:rgba(52,211,153,.45);box-shadow:0 24px 60px rgba(0,0,0,.45),0 0 0 1px rgba(52,211,153,.2)}
+.card h4{font-size:.95rem;letter-spacing:.01em;margin-bottom:.45rem;display:flex;gap:.55rem;align-items:center}
+.card h4 .ic{font-size:1.15rem}
+.card p{font-size:.82rem;color:var(--ink-dim)}
+.chip{display:inline-flex;align-items:center;border:1px solid var(--edge);border-radius:6px;padding:.14rem .5rem;
+  font-size:.58rem;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-dim)}
+.chip.em{border-color:rgba(52,211,153,.4);color:var(--emerald-bright)}
+.chip.warn{border-color:rgba(245,199,106,.4);color:var(--gold)}
+
+/* tables */
+table{width:100%;border-collapse:collapse;font-size:.8rem;background:var(--navy-850);border:1px solid var(--edge);border-radius:var(--radius);overflow:hidden}
+caption{text-align:left;font-size:.62rem;letter-spacing:.2em;text-transform:uppercase;color:var(--ink-faint);padding-bottom:.5rem}
+th,td{padding:.6rem .8rem;text-align:left;border-bottom:1px solid var(--edge-soft)}
+thead th{background:var(--navy-800);font-size:.62rem;letter-spacing:.2em;text-transform:uppercase;color:var(--ink-dim)}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:rgba(16,185,129,.04)}
+td.em{color:var(--emerald-bright);font-weight:700}
+
+/* diagram figure */
+.diagram{background:var(--navy-900);border:1px solid var(--edge);border-radius:var(--radius);padding:1.2rem}
+.diagram figcaption{margin-top:.7rem;font-size:.66rem;color:var(--ink-faint);letter-spacing:.08em;text-transform:uppercase}
+
+/* metric bars */
+.metric{display:grid;grid-template-columns:1fr auto;gap:.3rem 1rem;align-items:center;margin:.55rem 0}
+.metric .bar{grid-column:1/-1;height:8px;background:var(--navy-700);border-radius:99px;overflow:hidden}
+.metric .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--emerald-dim),var(--emerald));border-radius:99px;width:0;transition:width 1.4s cubic-bezier(.22,1,.36,1)}
+.metric b{font-size:.8rem}.metric small{color:var(--ink-faint);font-size:.68rem}
+
+/* footer */
+footer{border-top:1px solid var(--edge-soft);padding:2.4rem 0 3rem;color:var(--ink-faint);font-size:.72rem}
+footer .honesty{border:1px solid rgba(245,199,106,.35);background:rgba(245,199,106,.06);border-radius:var(--radius);
+  padding:1rem 1.2rem;margin-bottom:1.2rem;color:#e9d5a7}
+
+/* reveal-on-scroll (push reveal) */
+.reveal{opacity:0;transform:translateY(34px) scale(.985);transition:opacity .8s ease,transform .8s cubic-bezier(.22,1,.36,1);transition-delay:var(--d,0ms)}
+.reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.reveal{transition:none;opacity:1;transform:none}}
+
+/* section accents */
+#node{background:linear-gradient(180deg,transparent,rgba(16,185,129,.035) 30%,transparent)}
+#architecture{background:linear-gradient(180deg,transparent,rgba(29,51,87,.25) 30%,transparent)}
+</style>
+</head>
+<body>
+
+<!-- ═══════════ TOP BAR ═══════════ -->
+<header class="topbar" id="topbar">
+  <div class="container topbar-inner">
+    <a class="brand" href="#top">
+      <svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="29" stroke="#34d399" stroke-width="3.2"/><path d="M18 40 L32 14 L46 40" stroke="#34d399" stroke-width="3.2" stroke-linejoin="round"/><circle cx="32" cy="34.5" r="3.4" fill="#34d399"/></svg>
+      <span><b>RAKSHA-NET <span style="color:#34d399">AI</span></b><small>Predictive Road Safety</small></span>
+    </a>
+    <nav class="nav-links">
+      <a href="#node">01 Node</a><a href="#architecture">02 Architecture</a><a href="#speed">03 Speed</a><a href="#pilot">04 Pilot</a><a href="#responsible">05 Trust & Scale</a>
+    </nav>
+  </div>
+</header>
+
+<!-- ═══════════ HERO ═══════════ -->
+<a id="top"></a>
+<div class="hero">
+  <div class="container hero-inner">
+    <div>
+      <span class="eyebrow"><span class="dot"></span>Pilot Proposal · NH-16 / SH-60 / RR-42 · West Bengal</span>
+      <h1 class="hero-title">Slow the crash<br/><span class="em">before it happens.</span></h1>
+      <p class="hero-lede">RAKSHA-NET AI pairs <b>solar-powered roadside safety nodes</b> with <b>explainable road-risk intelligence</b> to manage speeds on rural corridors — advisory, never enforcement — and closes the loop with verified, human-dispatched emergency response when prevention fails.</p>
+      <div class="hero-ctas">
+        <a class="btn btn-primary" href="#pilot">See the pilot plan ↓</a>
+        <a class="btn btn-ghost" href="#architecture">How it works</a>
+      </div>
+      <div class="hero-stats">
+        <div><b>₹9–15k</b><span>per node (indicative)</span></div>
+        <div><b>2 W</b><span>solar + 7 Ah battery</span></div>
+        <div><b>0</b><span>automatic calls placed</span></div>
+        <div><b>100%</b><span>decisions audit-logged</span></div>
+      </div>
+    </div>
+
+    <!-- Node concept visual -->
+    <figure class="node-card reveal in" style="--d:150ms" aria-label="Solar roadside safety node concept render">
+      <h3>Concept Render <span>NODE-01 · IP65</span></h3>
+      <svg viewBox="0 0 320 300" role="img" aria-label="Illustration of a pole-mounted solar safety node" style="width:100%;height:auto;display:block">
+        <defs>
+          <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a1730"/><stop offset="1" stop-color="#040d1d"/></linearGradient>
+          <linearGradient id="panel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#123154"/><stop offset="1" stop-color="#0a1c33"/></linearGradient>
+          <radialGradient id="glow" cx="50%" cy="30%" r="60%"><stop offset="0" stop-color="rgba(52,211,153,.35)"/><stop offset="1" stop-color="transparent"/></radialGradient>
+        </defs>
+        <rect width="320" height="300" rx="14" fill="url(#sky)"/>
+        <circle cx="270" cy="44" r="52" fill="url(#glow)"/>
+        <circle cx="270" cy="44" r="15" fill="#34d399" opacity=".85"/>
+        <line x1="0" y1="252" x2="320" y2="252" stroke="#1d3357" stroke-width="2"/>
+        <rect x="150" y="96" width="18" height="156" fill="#16294d" rx="2"/>
+        <!-- solar panel -->
+        <polygon points="82,66 236,40 246,66 92,92" fill="url(#panel)" stroke="#2e4166" stroke-width="1.5"/>
+        <line x1="110" y1="86" x2="128" y2="62" stroke="#2e4166"/><line x1="140" y1="81" x2="158" y2="57" stroke="#2e4166"/><line x1="170" y1="76" x2="188" y2="52" stroke="#2e4166"/><line x1="200" y1="71" x2="218" y2="47" stroke="#2e4166"/>
+        <!-- enclosure -->
+        <rect x="128" y="120" width="62" height="46" rx="6" fill="#0e1f3d" stroke="#2e4166" stroke-width="1.5"/>
+        <circle cx="159" cy="128" r="3.6" fill="#34d399"><animate attributeName="opacity" values="1;.2;1" dur="2.4s" repeatCount="indefinite"/></circle>
+        <!-- radar + sensors -->
+        <rect x="128" y="176" width="22" height="14" rx="3" fill="#0e1f3d" stroke="#2e4166"/><rect x="168" y="176" width="22" height="14" rx="3" fill="#0e1f3d" stroke="#2e4166"/>
+        <!-- advisory display -->
+        <rect x="98" y="206" width="122" height="20" rx="4" fill="#031b12" stroke="#10b981" stroke-width="1.4"/>
+        <text x="159" y="220" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10.5" fill="#34d399">SLOW · 44 KM/H AHEAD</text>
+        <text x="18" y="285" font-family="ui-monospace,monospace" font-size="9" fill="#64748f">solar 2W · ESP32 · 24 GHz doppler · DHT22 · BH1750 · rain gauge · 4G/LoRa</text>
+      </svg>
+      <div class="node-meta"><span><b>Autonomy</b> 5–7 days battery</span><span><b>Comms</b> QoS1 MQTT</span><span><b>Retain</b> raw ≤72 h</span></div>
+    </figure>
+  </div>
+</div>
+
+<main>
+
+<!-- ═══════════ 01 — SOLAR NODE ═══════════ -->
+<section id="node">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="section-num">01</span>
+      <div><h2>Roadside <span style="color:var(--emerald-bright)">Solar Safety Node</span></h2>
+      <p class="section-sub">A pole-mounted, self-powered sensing post for unlit rural stretches — engineered for monsoon duty, weak connectivity and zero dependence on grid power. One node ≈ one sharp curve or one blind junction.</p></div>
+    </div>
+
+    <div class="grid g-3" style="margin-bottom:1.1rem">
+      <div class="card reveal" style="--d:0ms">
+        <h4><span class="ic">☀</span>Photovoltaic power</h4>
+        <p>2 W polycrystalline panel + 12 V 7 Ah sealed lead-acid (or 18650 Li-ion pack) with MPPT-class charge controller. Duty-cycled radar and sleep-first ESP32 firmware keep average draw &lt; 400 mW. Design autonomy: <b>5–7 days</b> with zero sun.</p>
+        <span class="chip em">Off-grid monsoon-rated</span>
+      </div>
+      <div class="card reveal" style="--d:90ms">
+        <h4><span class="ic">📡</span>Sensor stack</h4>
+        <p>24 GHz Doppler presence radar · DHT22 temp/humidity · BH1750 lux · tipping-bucket rain gauge · (optional) fixed camera deriving <b>metadata only</b> — never faces, never plates. Uncalibrated radar/CV speed is labelled <b>estimated</b>, never "exact".</p>
+        <span class="chip em">Presence-grade, not enforcement-grade</span>
+      </div>
+      <div class="card reveal" style="--d:180ms">
+        <h4><span class="ic">🛡</span>Survivability &amp; honesty</h4>
+        <p>IP65 enclosure, surge-protected 12 V rail, watchdog + brownout reset with staged wake. Every payload carries <span class="mono">raw_source: real|simulated|estimated</span>. If a sensor drifts out of plausible range, the node reports <b>degraded</b> — never silent garbage.</p>
+        <span class="chip warn">Reference design — not field-tested</span>
+      </div>
+    </div>
+
+    <table class="reveal" style="--d:120ms">
+      <caption>Bill of materials — single-curve pilot node (indicative, re-verify prices before procurement)</caption>
+      <thead><tr><th>Component</th><th>Spec</th><th>Qty</th><th>Est. cost</th></tr></thead>
+      <tbody>
+        <tr><td>ESP32 DevKit V1 (or industrial ESP32)</td><td>Dual-core 240 MHz · Wi-Fi/BT · MQTT-capable</td><td>1</td><td>₹350–900</td></tr>
+        <tr><td>Raspberry Pi 4 (gateway variant only)</td><td>4 GB · gateway for 4–8 nodes · SQLite WAL ring buffer</td><td>0–1</td><td>₹5,500–7,000</td></tr>
+        <tr><td>24 GHz Doppler module (presence)</td><td>HW-MS03 class · digital gate output</td><td>1</td><td>₹250–600</td></tr>
+        <tr><td>DHT22 + BH1750 + rain gauge</td><td>Climate + illumination + rainfall</td><td>1 set</td><td>₹700–1,400</td></tr>
+        <tr><td>2 W solar panel + 12 V 7 Ah battery + controller</td><td>Dusk-activated advisory lighting</td><td>1</td><td>₹2,500–4,000</td></tr>
+        <tr><td>IP65 pole enclosure, clamps, cabling, fuse</td><td>1.5 m above carriageway, frangible mount</td><td>1</td><td>₹1,500–3,000</td></tr>
+        <tr><td><b>Total per node (no Pi)</b></td><td>Gateway shared per 4–8 nodes</td><td>—</td><td class="em">₹9,000–15,000</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ═══════════ 02 — ARCHITECTURE ═══════════ -->
+<section id="architecture">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="section-num">02</span>
+      <div><h2>AI-Based <span style="color:var(--emerald-bright)">Road-Risk Intelligence</span> Architecture</h2>
+      <p class="section-sub">Five decision layers from photon to dispatcher — polyglot persistence chosen per workload, never by résumé. Every layer carries provenance labels and a documented degraded mode.</p></div>
+    </div>
+
+    <figure class="diagram reveal" style="--d:60ms">
+      <svg viewBox="0 0 1120 330" role="img" aria-label="Five-layer architecture diagram from sensors to dispatcher" style="width:100%;height:auto">
+        <defs><linearGradient id="flow" x1="0" x2="1"><stop offset="0" stop-color="#10b981"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs>
+        <!-- L1 -->
+        <g><rect x="8" y="60" width="190" height="150" rx="14" fill="#0e1f3d" stroke="#22314f"/><text x="103" y="88" text-anchor="middle" fill="#34d399" font-size="11" font-weight="700" font-family="ui-monospace">L1 · SENSE</text><text x="103" y="112" text-anchor="middle" fill="#9db1d3" font-size="9.5">solar nodes</text><text x="103" y="130" text-anchor="middle" fill="#9db1d3" font-size="9.5">radar · climate · rain</text><text x="103" y="148" text-anchor="middle" fill="#9db1d3" font-size="9.5">fixed CV (metadata)</text><text x="103" y="178" text-anchor="middle" fill="#64748f" font-size="8.5">edge-validated · timestamped</text></g>
+        <path d="M198 135 H238" stroke="url(#flow)" stroke-width="3" marker-end="url(#arr)"/><defs><marker id="arr" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0 0 L10 4 L0 8 Z" fill="#34d399"/></marker></defs>
+        <!-- L2 -->
+        <g><rect x="238" y="60" width="190" height="150" rx="14" fill="#0e1f3d" stroke="#22314f"/><text x="333" y="88" text-anchor="middle" fill="#34d399" font-size="11" font-weight="700" font-family="ui-monospace">L2 · INGEST</text><text x="333" y="112" text-anchor="middle" fill="#9db1d3" font-size="9.5">MQTT QoS1 → gateway</text><text x="333" y="130" text-anchor="middle" fill="#9db1d3" font-size="9.5">SQLite WAL ring · FIFO replay</text><text x="333" y="148" text-anchor="middle" fill="#9db1d3" font-size="9.5"> schema-validated</text><text x="333" y="178" text-anchor="middle" fill="#64748f" font-size="8.5">survives 72 h connectivity loss</text></g>
+        <path d="M428 135 H468" stroke="url(#flow)" stroke-width="3" marker-end="url(#arr)"/>
+        <!-- L3 -->
+        <g><rect x="468" y="60" width="205" height="150" rx="14" fill="#0e1f3d" stroke="#22314f"/><text x="570" y="88" text-anchor="middle" fill="#34d399" font-size="11" font-weight="700" font-family="ui-monospace">L3 · STORE (polyglot)</text><text x="570" y="112" text-anchor="middle" fill="#e8eefb" font-size="9">Postgres — system of record</text><text x="570" y="128" text-anchor="middle" fill="#e8eefb" font-size="9">Cassandra — raw time-series, TTL</text><text x="570" y="144" text-anchor="middle" fill="#e8eefb" font-size="9">MongoDB — evidence blobs</text><text x="570" y="160" text-anchor="middle" fill="#e8eefb" font-size="9">Redis — OTP · sessions · cache</text><text x="570" y="176" text-anchor="middle" fill="#e8eefb" font-size="9">Elasticsearch — related-search</text><text x="570" y="192" text-anchor="middle" fill="#e8eefb" font-size="9">Neo4j — segment↔incident graph</text></g>
+        <path d="M673 135 H713" stroke="url(#flow)" stroke-width="3" marker-end="url(#arr)"/>
+        <!-- L4 -->
+        <g><rect x="713" y="60" width="190" height="150" rx="14" fill="#0e1f3d" stroke="#10b981" stroke-width="1.6"/><text x="808" y="88" text-anchor="middle" fill="#34d399" font-size="11" font-weight="700" font-family="ui-monospace">L4 · DECIDE</text><text x="808" y="112" text-anchor="middle" fill="#9db1d3" font-size="9.5">RiskCast — factor-labelled</text><text x="808" y="130" text-anchor="middle" fill="#9db1d3" font-size="9.5">Near-Miss Memory — TTC / PET</text><text x="808" y="148" text-anchor="middle" fill="#9db1d3" font-size="9.5">ImpactGuard — dual-signal verify</text><text x="808" y="166" text-anchor="middle" fill="#9db1d3" font-size="9.5">LifeBridge — suitability dispatch</text><text x="808" y="190" text-anchor="middle" fill="#64748f" font-size="8.5">every score shows its factors</text></g>
+        <path d="M903 135 H943" stroke="url(#flow)" stroke-width="3" marker-end="url(#arr)"/>
+        <!-- L5 -->
+        <g><rect x="943" y="60" width="170" height="150" rx="14" fill="#031b12" stroke="#10b981" stroke-width="1.6"/><text x="1028" y="88" text-anchor="middle" fill="#34d399" font-size="11" font-weight="700" font-family="ui-monospace">L5 · ACT</text><text x="1028" y="112" text-anchor="middle" fill="#9db1d3" font-size="9.5">advisory board SLOW 44</text><text x="1028" y="130" text-anchor="middle" fill="#9db1d3" font-size="9.5">authority console</text><text x="1028" y="148" text-anchor="middle" fill="#9db1d3" font-size="9.5">dispatcher verify → assign</text><text x="1028" y="174" text-anchor="middle" fill="#f5c76a" font-size="8.5">humans confirm — never auto</text></g>
+        <text x="560" y="245" text-anchor="middle" fill="#64748f" font-size="9" font-family="ui-monospace">provenance rides every row: raw_source ∈ real | simulated | uploaded | estimated</text>
+        <text x="560" y="268" text-anchor="middle" fill="#64748f" font-size="9" font-family="ui-monospace">degraded modes are explicit: buffer-and-replay · fallback-haversine · local fuzzy search · offline audit log</text>
+      </svg>
+      <figcaption>Fig. 2 — Five layers. L3 is six real datastores with distinct jobs; none is cargo-cult.</figcaption>
+    </figure>
+
+    <table class="reveal" style="--d:120ms;margin-top:1.1rem">
+      <caption>L3 — the polyglot persistence placement, and why</caption>
+      <thead><tr><th>Store</th><th>Placed where</th><th>Why (not vanity)</th></tr></thead>
+      <tbody>
+        <tr><td class="em">PostgreSQL</td><td>System of record</td><td>Users, RBAC, incidents, ambulances, hospitals, roads — FK integrity, transactions, Alembic migrations. Truth lives here.</td></tr>
+        <tr><td class="em">Cassandra</td><td>Raw telemetry time-series</td><td>Append-heavy, TTL'd (90 d), hourly-bucketed partitions; survives volume Postgres shouldn't absorb.</td></tr>
+        <tr><td class="em">MongoDB</td><td>Flexible evidence blobs</td><td>CV frame metadata, sensor dumps, operator notes — schemaless by nature; additive, never required.</td></tr>
+        <tr><td class="em">Redis</td><td>Login-adjacent state</td><td>OTP (hashed, ≤5 min TTL), refresh-session allowlist + access denylist, 240 req/min rate limit, analytics cache (15 s).</td></tr>
+        <tr><td class="em">Elasticsearch</td><td>Global search</td><td>Fuzzy multi-match ("Kharagpoor" → Kharagpur); UI never dead-ends — falls back to labelled local fuzzy matcher with a did-you-mean.</td></tr>
+        <tr><td class="em">Neo4j</td><td>Relationship graph</td><td>Segment↔sensor↔incident↔ambulance↔hospital multi-hop queries (coverage gaps, repeat-corridor learning). Derived, rebuildable read model.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ═══════════ 03 — SPEED MANAGEMENT ═══════════ -->
+<section id="speed">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="section-num">03</span>
+      <div><h2>Rural Road <span style="color:var(--emerald-bright)">Speed Management</span></h2>
+      <p class="section-sub">India's rural stretches kill through speed-at-the-wrong-place: an unlit curve, a crossroad, a school gate at dusk. RAKSHA-NET manages the <b>expectation</b>, not the driver — advisory, consented, transparent.</p></div>
+    </div>
+
+    <div class="grid g-2">
+      <div class="card reveal" style="--d:0ms">
+        <h4><span class="ic">🧭</span>The advisory loop</h4>
+        <p>Nodes observe speed, rain, visibility, light, braking and near-miss conflicts → RiskCast scores 0–100 with <b>visible factor weights</b> → the board flashes <span class="mono" style="color:var(--emerald-bright)">SLOW · 44 KM/H</span> — capped at the legal limit, always on. No camera enforcement, no fines, no impounding. Ever.</p>
+      </div>
+      <div class="card reveal" style="--d:90ms">
+        <h4><span class="ic">📉</span>Speed variance, not speed policing</h4>
+        <p>Target metric is <b>variance reduction</b>: P85–P15 speed spread through the curve, not a ticket quota. Gentle-curve traffic self-organises when expectation is visible; the 80th-percentile tail is what kills.</p>
+      </div>
+      <div class="card reveal" style="--d:180ms">
+        <h4><span class="ic">🌧</span>Factor-aware, context-aware advisories</h4>
+        <p>Same curve, different advice: dry/day/gentle → 70 km/h · wet/night/sharp + braking history → 35 km/h. Each flash enumerates its factors ("rain, curve, surface") so drivers and auditors both understand.</p>
+      </div>
+      <div class="card reveal" style="--d:270ms">
+        <h4><span class="ic">🧒</span>High-value rural targets</h4>
+        <p>School gates (30 km/h flash windows), black-spot curves flagged by Near-Miss Memory (repeat sub-2 s TTC events), uncontrolled crossroads, and ghat approaches — ranked by exposure × conflict density, not by complaint volume.</p>
+      </div>
+    </div>
+
+    <table class="reveal" style="--d:150ms;margin-top:1.1rem">
+      <caption>Advisory behaviour — demonstration corridor (values from simulation engine, not field truth)</caption>
+      <thead><tr><th>Context</th><th>Input signals</th><th>Advisory</th><th>Legal cap</th></tr></thead>
+      <tbody>
+        <tr><td>NH-16 curve · dry · day</td><td>radar 71 km/h · lux 14 klx · rain 0 mm</td><td>70 km/h</td><td>80 km/h</td></tr>
+        <tr><td>NH-16 curve · heavy rain · night</td><td>radar · visibility 180 m · wet surface</td><td>44 km/h</td><td>80 km/h</td></tr>
+        <tr><td>SH-60 crossroad · peak hour</td><td>density high · 2 conflicts/hr (TTC &lt; 2 s)</td><td>50 km/h</td><td>70 km/h</td></tr>
+        <tr><td>RR-42 unlit stretch · dusk</td><td>lux &lt; 50 · pedestrian camera metadata</td><td>35 km/h</td><td>40 km/h</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ═══════════ 04 — PILOT ═══════════ -->
+<section id="pilot">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="section-num">04</span>
+      <div><h2>Pilot Implementation <span style="color:var(--emerald-bright)">&amp; Impact Metrics</span></h2>
+      <p class="section-sub">Three phases, hard gates, no phase skipped on enthusiasm. Deploy only behind a written safety case and a transport-authority letter. Numbers below are <b>targets and measurement plans — no field result exists yet</b>.</p></div>
+    </div>
+
+    <div class="grid g-3" style="margin-bottom:1.2rem">
+      <div class="card reveal" style="--d:0ms"><h4><span class="chip em">Phase 0 · 6 wks</span></h4><p><b>Bench &amp; back-office.</b> Firmware flashed, gateway soak (72 h replay), simulator regression green, dashboards demo-ready, authority MOU drafted, ethics/DPIA sign-off. <b>Gate:</b> zero Critical defects; audit-log drill passes.</p></div>
+      <div class="card reveal" style="--d:100ms"><h4><span class="chip em">Phase 1 · 8 wks</span></h4><p><b>Shadow mode, 1 curve, 1 crossroad.</b> Nodes log; boards off or hidden; advisory computed silently. Compare model advisories vs. observed speeds and police-reported crashes. <b>Gate:</b> model precision ≥ 0.8 vs. corroborated events; false-alarm ≤ 20%.</p></div>
+      <div class="card reveal" style="--d:200ms"><h4><span class="chip em">Phase 2 · 12 wks</span></h4><p><b>Advisory-on, assisted dispatch.</b> Boards live; dispatcher console in shadow-then-assisted mode for verified crashes; monthly audit review. <b>Gate:</b> measurable variance reduction; no over-reliance incidents; DPDP audit clean.</p></div>
+    </div>
+
+    <div class="grid g-2">
+      <div class="card reveal" style="--d:80ms">
+        <h4><span class="ic">🎯</span>Impact metrics — labelled targets, not results</h4>
+        <div class="metric"><b>Speed variance P85–P15</b><small>target −25%</small><div class="bar"><i data-w="25"></i></div></div>
+        <div class="metric"><b>80th-pctile excessive speed events</b><small>target −30%</small><div class="bar"><i data-w="30"></i></div></div>
+        <div class="metric"><b>Sub-2 s TTC conflicts/curve/day</b><small>target −40%</small><div class="bar"><i data-w="40"></i></div></div>
+        <div class="metric"><b>Mean time to dispatch recommend</b><small>target &lt; 90 s from 2nd signal</small><div class="bar"><i data-w="90"></i></div></div>
+        <div class="metric"><b>Unannounced false-alarm rate</b><small>target &lt; 10% of dispatches</small><div class="bar"><i data-w="10"></i></div></div>
+        <p style="margin-top:.6rem;font-size:.68rem;color:var(--ink-faint)">Baseline = 90-day pre-intervention observation per site. Analysis by independent evaluator; negative results published alongside positive ones.</p>
+      </div>
+      <div class="card reveal" style="--d:180ms">
+        <h4><span class="ic">📏</span>What we will <u>never</u> report</h4>
+        <p>No "lives saved" counters without verified outcomes. No crash-reduction % until Phase 2 concludes with confidence intervals. No synthetic-model metrics dressed as field evidence. Every figure on any slide will carry one of: <span class="chip em">target</span> <span class="chip warn">modeled</span> <span class="chip">simulated</span> <span class="chip em">measured (n=…)</span>.</p>
+        <h4 style="margin-top:1rem"><span class="ic">🧪</span>Evaluation design</h4>
+        <p>Before/after with matched control segments · interrupted time-series · mixed-methods operator interviews · monthly false-alarm audit · open data release of anonymised aggregates for peer review.</p>
+      </div>
+    </div>
+
+    <table class="reveal" style="--d:150ms;margin-top:1.1rem">
+      <caption>Indicative budget — 3-site pilot, FY-2026/27 (West Bengal, India)</caption>
+      <thead><tr><th>Line</th><th>Detail</th><th>Est. cost</th></tr></thead>
+      <tbody>
+        <tr><td>Edge hardware</td><td>3 nodes + 1 shared Pi gateway + spares</td><td>₹55,000–75,000</td></tr>
+        <tr><td>Cloud &amp; data</td><td>Managed Postgres + small Redis/ES instance, 6 months</td><td>₹40,000–90,000</td></tr>
+        <tr><td>Field work</td><td>Mounting, commissioning, power checks, signage plates</td><td>₹60,000–1,20,000</td></tr>
+        <tr><td>Evaluation</td><td>Independent statistician, reports ×2</td><td>₹80,000–1,50,000</td></tr>
+        <tr><td><b>Pilot total</b></td><td>Excludes authority staff time</td><td class="em">₹2.4–4.3 lakh</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ═══════════ 05 — RESPONSIBLE DEPLOYMENT ═══════════ -->
+<section id="responsible">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="section-num">05</span>
+      <div><h2>Responsible Deployment <span style="color:var(--emerald-bright)">&amp; Scalability</span></h2>
+      <p class="section-sub">A road-safety system that erodes public trust is worse than none. Rules below are binding on every contributor and every deployment — they are the product.</p></div>
+    </div>
+
+    <div class="grid g-2">
+      <div class="card reveal" style="--d:0ms">
+        <h4><span class="ic">🤝</span>Consent &amp; privacy by construction</h4>
+        <p>No faces, no plates, no cross-site tracking. Driver telemetry is opt-in with anonymous mode; raw retained ≤72 h, derived features ≤30 d; erasure and export endpoints exist; signage near every node discloses monitoring in plain language (never impersonating official boards).</p>
+      </div>
+      <div class="card reveal" style="--d:90ms">
+        <h4><span class="ic">🚫</span>Hard prohibitions</h4>
+        <p>No enforcement. No fines. No automatic dialing of 112/108. No dispatch without dual independent signals or an explicit human click. No model score is ever described as "certain". No data sale — ever. Enforced in code, in UI copy, and in the contributor oath (CONTRIBUTING.md).</p>
+      </div>
+      <div class="card reveal" style="--d:180ms">
+        <h4><span class="ic">🗺</span>Scaling pattern</h4>
+        <p>Node → gateway (4–8 nodes) → district aggregation (Postgres/Cassandra) → state corridor office. OSM-compatible routing; country profiles (IN/NP/BD/KE/DE/SE) switch language, units, limits and emergency numbers at runtime. Marginal cost target: <b>&lt; ₹20k per km</b> at 100 km saturation.</p>
+      </div>
+      <div class="card reveal" style="--d:270ms">
+        <h4><span class="ic">⚖</span>Governance &amp; audit</h4>
+        <p>Every privileged action → immutable audit row (actor, target, IP, outcome). Monthly false-alarm review with authority + dispatcher reps. Model card published with any metric. Incident postmortem template in-repo. Independent ethics review before Phase 2.</p>
+      </div>
+    </div>
+
+    <div class="card reveal" style="--d:200ms;margin-top:1.1rem;border-color:rgba(52,211,153,.35)">
+      <h4><span class="ic">🚀</span>The 36-month scale story</h4>
+      <p><b>Year 1</b> — 3-site pilot (this proposal): prove measurement honesty and operator trust. <b>Year 2</b> — 60 km corridor saturation, state PWD partnership, open-source release of node firmware + schemas. <b>Year 3</b> — two states, 250+ nodes, published independent evaluation, national standards contribution (IRC advisory code). Built to be <b>copied</b>: every component runs on commodity x86/ARM hardware, open protocols, and a permissive open licence.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="container">
+    <div class="honesty"><strong>Honesty notice.</strong> This proposal describes demonstration software and an unbuilt hardware reference design. All corridor data, hospitals, ambulances, incidents and "sensor" feeds in the demo are <b>simulated and labelled</b>. Impact figures are targets and modelling plans, not measured outcomes. RAKSHA-NET holds no government endorsement; deployment on public roads requires NHAI/PWD approval, DPDP-compliant consent flows and independent ethics review. No metric in this document may be quoted as evidence of safety benefit.</div>
+    <p class="mono">RAKSHA-NET AI · Pilot Proposal v1.0 · 2026-12-18 · Kolkata, India · Contact: pilots@raksha-net.example.invalid (demo address) · Maps © OpenStreetMap contributors (ODbL)</p>
+  </div>
+</footer>
+
+<script>
+/* Push-reveal on scroll + topbar reveal + metric bar fill */
+(function(){
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var topbar = document.getElementById('topbar');
+  var io = new IntersectionObserver(function(entries){
+    entries.forEach(function(e){
+      if(e.isIntersecting){
+        e.target.classList.add('in');
+        e.target.querySelectorAll('.bar i').forEach(function(bar){ bar.style.width = (bar.dataset.w||0)+'%'; });
+        io.unobserve(e.target);
+      }
+    });
+  },{threshold:0.12, rootMargin:'0px 0px -60px 0px'});
+  document.querySelectorAll('.reveal').forEach(function(el){
+    if(reduce){ el.classList.add('in'); el.querySelectorAll('.bar i').forEach(function(b){b.style.width=(b.dataset.w||0)+'%';}); }
+    else io.observe(el);
+  });
+  function onScroll(){ topbar.classList.toggle('visible', window.scrollY > window.innerHeight*0.55); }
+  window.addEventListener('scroll', onScroll, {passive:true}); onScroll();
+})();
+</script>
+<a href="https://github.com/authorsauravkushwaha/RAKSHA-NET-AI" target="_blank" rel="noreferrer"
+   style="position:fixed;bottom:18px;right:18px;z-index:60;display:inline-flex;align-items:center;gap:.5rem;
+          background:#10b981;color:#032b1e;font:700 .68rem Inter,system-ui,sans-serif;letter-spacing:.14em;
+          text-transform:uppercase;text-decoration:none;padding:.7rem 1.1rem;border-radius:999px;
+          box-shadow:0 10px 34px rgba(16,185,129,.4)">View source on GitHub →</a>
+</body>
+</html>

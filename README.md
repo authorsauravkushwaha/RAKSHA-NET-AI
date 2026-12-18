@@ -11,6 +11,14 @@
 3. **ImpactGuard** — crash state machine `NORMAL → SUSPECTED → CORROBORATING → VERIFIED → DISPATCH_PENDING → ACKNOWLEDGED → RESPONDING → RESOLVED`, with `FALSE_ALARM` terminal and human verification required.
 4. **LifeBridge** — ambulance × hospital suitability matching, route ETA (live OSRM or explicitly-labelled `fallback-haversine`), full dispatch lifecycle and closure audit.
 
+## Live proposal site
+The static pilot-proposal page is deployed by `.github/workflows/pages.yml` on every push to `main`:
+
+- **https://authorsauravkushwaha.github.io/RAKSHA-NET-AI/** (this repo's Pages site)
+- Root-domain **https://authorsauravkushwaha.github.io/** serves a separate user-site repo (`authorsauravkushwaha.github.io`) — create it empty, push the root `index.html` of this repo to it, and the same URL hosts this page.
+
+Pages hosts static files only — the FastAPI backend does not run there (clone-and-run below for the full app).
+
 ## Quick start (local, ~10 minutes, zero hardware)
 ```bash
 cp .env.example .env          # dev defaults are safe for local use
