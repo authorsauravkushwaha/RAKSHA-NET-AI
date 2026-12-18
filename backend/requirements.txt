@@ -13,7 +13,7 @@ email-validator>=2.0
 
 # Data tier (Redis REQUIRED in prod; others activate only when configured)
 redis>=5.0
-pyymongo>=4.6
+pymongo>=4.6
 cassandra-driver>=3.29
 neo4j>=5.20
 elasticsearch>=8.12,<9
