@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_permission
 from app.core.database import get_db
 from app.models import (Ambulance, CrashIncident, EmergencyAssignment, NearMissEvent,
-                        RiskAssessment, RoadSegment, Alert)
+                        RiskAssessment, RoadSegment, Alert, TelemetryEvent)
 from app.services.cache import cache_get, cache_set
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
@@ -17,6 +17,37 @@ router = APIRouter(prefix="/analytics", tags=["analytics"])
 
 def _days_ago(n: int) -> datetime:
     return datetime.now(timezone.utc) - timedelta(days=n)
+
+
+@router.get("/provenance")
+def provenance(days: int = 30, db: Session = Depends(get_db),
+               user=Depends(require_permission("analytics:read"))):
+    """Measured vs simulated split for every evidence table in the window.
+
+    This is the honesty ledger: a deployment can only claim field results from
+    the `real` / `uploaded` columns. Simulated rows never count towards them.
+    """
+    since = _days_ago(days)
+
+    def split(model, col):
+        rows = (db.query(col, func.count(model.id)).filter(model.created_at >= since)
+                .group_by(col).all())
+        counts = {(k or "unknown"): int(n) for k, n in rows}
+        measured = counts.get("real", 0) + counts.get("uploaded", 0)
+        return {"by_source": counts, "measured": measured,
+                "simulated_or_estimated": sum(counts.values()) - measured}
+
+    out = {
+        "window_days": days,
+        "telemetry": split(TelemetryEvent, TelemetryEvent.raw_source),
+        "risk_assessments": split(RiskAssessment, RiskAssessment.data_source),
+        "near_misses": split(NearMissEvent, NearMissEvent.sensor_source),
+        "incidents": split(CrashIncident, CrashIncident.source),
+    }
+    out["field_data_present"] = any(v["measured"] > 0 for k, v in out.items() if isinstance(v, dict))
+    out["note"] = ("Only 'real' and 'uploaded' rows are field measurements. Until field_data_present is true "
+                   "every metric in this deployment describes the simulation, not a road.")
+    return out
 
 
 @router.get("/overview")

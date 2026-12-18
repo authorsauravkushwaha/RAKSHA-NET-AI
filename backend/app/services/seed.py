@@ -70,11 +70,30 @@ HOSPITALS = [
 NOW = datetime.now(timezone.utc)
 
 
-def seed_roles_users(db: Session) -> None:
+def seed_roles(db: Session) -> None:
+    """Reference data required for the app to function at all (safe in production)."""
     for role_name in ("SYSTEM_ADMIN", "AUTHORITY", "DISPATCHER", "PARAMEDIC", "DRIVER", "ANALYST"):
         if not db.query(Role).filter_by(name=role_name).first():
             db.add(Role(name=role_name, description=f"{role_name.replace('_', ' ').title()} role"))
     db.commit()
+
+
+def bootstrap_admin(db: Session, email: str, password: str) -> bool:
+    """Create the first SYSTEM_ADMIN from BOOTSTRAP_ADMIN_EMAIL/PASSWORD when no admin exists.
+    Returns True if created. Used for production where demo accounts are never seeded."""
+    admin_role = db.query(Role).filter_by(name="SYSTEM_ADMIN").first()
+    if db.query(User).filter_by(role_id=admin_role.id).first():
+        return False
+    if len(password) < 12:
+        raise ValueError("BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters")
+    db.add(User(email=email.lower(), full_name="System Administrator",
+                hashed_password=hash_password(password), role_id=admin_role.id, is_active=True))
+    db.commit()
+    return True
+
+
+def seed_roles_users(db: Session) -> None:
+    seed_roles(db)
     for email, full_name, role_name, password, phone in DEMO_ACCOUNTS:
         existing = db.query(User).filter_by(email=email).first()
         if existing:
@@ -164,6 +183,8 @@ def seed_sample_events(db: Session, seg_map: dict[str, RoadSegment]) -> None:
 
 
 def seed_all(db: Session) -> None:
+    """Full DEMO dataset: known-password accounts + simulated roads/resources/events.
+    Never call this in production — main.py gates it on `seed_demo_data`."""
     seed_roles_users(db)
     seg_map = seed_roads_sensors(db)
     seed_resources(db)

@@ -163,3 +163,81 @@ def test_openapi_loads(client):
     for path in ("/api/v1/auth/login", "/api/v1/risk/evaluate", "/api/v1/incidents",
                  "/api/v1/emergency/recommend", "/api/v1/simulation/start"):
         assert path in spec["paths"], path
+
+
+def test_assign_requires_verified_incident(client, dispatcher_token):
+    D = auth(dispatcher_token)
+    r = client.post("/api/v1/incidents", headers=D, json={
+        "lat": 22.31, "lng": 87.31, "description": "Test: suspected only, direct assign attempt",
+        "source": "manual", "signal_type": "manual_report", "signal_confidence": 0.3})
+    inc_id = r.json()["incident"]["id"]
+    amb = client.get("/api/v1/ambulances", headers=D).json()["ambulances"][0]
+    r = client.post("/api/v1/emergency/assign", headers=D,
+                    json={"incident_id": inc_id, "ambulance_id": amb["id"]})
+    assert r.status_code == 409
+
+
+def test_status_patch_cannot_bypass_verification(client, dispatcher_token):
+    D = auth(dispatcher_token)
+    r = client.post("/api/v1/incidents", headers=D, json={
+        "lat": 22.32, "lng": 87.32, "description": "Test: patch to VERIFIED must be refused",
+        "source": "manual", "signal_type": "manual_report", "signal_confidence": 0.3})
+    inc_id = r.json()["incident"]["id"]
+    r = client.patch(f"/api/v1/incidents/{inc_id}/status", headers=D, json={"state": "VERIFIED"})
+    assert r.status_code == 409
+
+
+def test_ws_hides_incidents_from_driver(client, driver_token, dispatcher_token):
+    with client.websocket_connect(f"/api/v1/ws/monitoring?token={driver_token}") as ws:
+        msg = ws.receive_json()
+        assert msg["incidents"] == []
+    with client.websocket_connect(f"/api/v1/ws/monitoring?token={dispatcher_token}") as ws:
+        msg = ws.receive_json()
+        assert isinstance(msg["incidents"], list)
+
+
+def test_real_telemetry_requires_provenance(client, authority_token):
+    A = auth(authority_token)
+    roads = client.get("/api/v1/roads", headers=A).json()["roads"]
+    # (a) bare 'real' without a sensor -> refused
+    r = client.post("/api/v1/telemetry", headers=A, json={
+        "road_segment_id": roads[0]["id"], "speed_kmh": 61.0, "raw_source": "real"})
+    assert r.status_code == 422 and "provenance" in r.text
+    # (b) 'real' from a sensor flagged simulated -> refused
+    r = client.post("/api/v1/telemetry", headers=A, json={
+        "sensor_code": "RAD-WB-001", "speed_kmh": 61.0, "raw_source": "real",
+        "observed_at": "2026-12-18T08:15:04Z", "meta": {"method": "radar-doppler", "calibration_ref": "CAL-1"}})
+    assert r.status_code == 422 and "is_simulated" in r.text
+    # (c) register a real instrument, supply calibration -> accepted and labelled
+    r = client.post("/api/v1/sensors", headers=A, json={
+        "code": "RAD-FIELD-001", "name": "Pilot doppler radar", "sensor_type": "radar",
+        "road_segment_id": roads[0]["id"], "lat": 22.3358, "lng": 87.3239, "is_simulated": False})
+    assert r.status_code in (201, 409)  # 409 when re-running against a persistent CI database
+    r = client.post("/api/v1/telemetry", headers=A, json={
+        "sensor_code": "RAD-FIELD-001", "vehicle_track_id": "FIELD-1", "speed_kmh": 61.0,
+        "raw_source": "real", "observed_at": "2026-12-18T08:15:04Z",
+        "meta": {"method": "radar-doppler", "calibration_ref": "CAL-2026-12-001"}})
+    assert r.status_code == 201, r.text
+    t = r.json()["telemetry"]
+    assert t["raw_source"] == "real" and t["observed_at"].startswith("2026-12-18T08:15:04")
+    assert t["meta"]["calibration_ref"] == "CAL-2026-12-001"
+    logs = client.get("/api/v1/audit/logs?limit=20", headers=A).json()["logs"]
+    assert any(l["action"] == "telemetry.ingest_real" and l["entity_id"] == t["id"] for l in logs)
+    # (d) measured speed without a calibration reference -> refused even from the real sensor
+    r = client.post("/api/v1/telemetry", headers=A, json={
+        "sensor_code": "RAD-FIELD-001", "speed_kmh": 61.0, "raw_source": "real",
+        "observed_at": "2026-12-18T08:15:04Z"})
+    assert r.status_code == 422
+    # (e) future producer timestamps are rejected
+    r = client.post("/api/v1/telemetry", headers=A, json={
+        "sensor_code": "RAD-FIELD-001", "raw_source": "real", "observed_at": "2099-01-01T00:00:00Z"})
+    assert r.status_code == 422
+
+
+def test_provenance_ledger_separates_measured_from_simulated(client, authority_token):
+    A = auth(authority_token)
+    p = client.get("/api/v1/analytics/provenance?days=1", headers=A).json()
+    assert p["telemetry"]["measured"] >= 1            # from the test above
+    assert p["telemetry"]["by_source"].get("simulated", 0) >= 1
+    assert p["telemetry"]["measured"] + p["telemetry"]["simulated_or_estimated"] == sum(p["telemetry"]["by_source"].values())
+    assert p["field_data_present"] is True

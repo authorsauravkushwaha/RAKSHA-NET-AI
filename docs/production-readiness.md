@@ -1,19 +1,19 @@
 # Production Readiness — RAKSHA-NET AI
-**Verdict: NOT READY.** A credible demo exists; a safety-adjacent field system it is not.
+**Verdict: deployable as a decision-support pilot behind the hardened stack; NOT validated as a safety system.** Infrastructure/application gates below are met and enforced at boot; the safety & governance items require a field pilot (see `docs/pilot-protocol.md`).
 Use this as the gate list before any pilot or public deployment.
 
 ## Deployment checklist
 ### Infrastructure
 - [ ] PostgreSQL 16 + PostGIS (compose included; GeoPandas not required by current schema)
-- [ ] Redis for cache/rate limiting (client wired in compose; app uses it when configured)
-- [ ] Reverse proxy with TLS 1.3 (Caddy/nginx/ALB) + HSTS + CSP + X-Frame-Options
+- [x] Redis for sessions/OTP/rate limiting — mandatory in production (gate refuses without it)
+- [x] Reverse proxy with TLS 1.3 + HSTS + CSP + X-Frame-Options (`deploy/nginx`, headers also set by the API)
 - [ ] Secrets via vault/SSM — never `.env` on disk in production
 - [ ] Object storage (S3-compatible) for future evidence assets (none in v1)
 - [ ] Backups: PITR for Postgres; restore drill documented
 ### Application
-- [ ] `ENVIRONMENT=production` (refuses dev SECRET_KEY)
-- [ ] Alembic migrations as sole schema authority (`alembic upgrade head` on boot)
-- [ ] Rate limiting on `/auth/*` and telemetry ingest
+- [x] `ENVIRONMENT=production` gate (refuses dev SECRET_KEY, SQLite, no Redis, http origins, OTP=log, demo seed)
+- [x] Alembic migrations as sole schema authority (`create_all` skipped in production)
+- [x] Rate limiting on `/auth/*`, telemetry ingest and all routes (Redis fixed window)
 - [ ] Structured JSON logs → SIEM; correlation IDs
 - [ ] Health checks wired to orchestrator liveness/readiness
 ### Safety & governance
@@ -22,7 +22,7 @@ Use this as the gate list before any pilot or public deployment.
 - [ ] DPIA signed; consent ledger tested; erasure drill executed
 - [ ] False-positive/negative rates measured on instrumented site before public claims
 ### Verification
-- [ ] `pytest` green in CI on PostgreSQL (not just SQLite)
+- [x] `pytest` green on PostgreSQL 16 + Redis (sandbox run + CI job `backend-postgres`)
 - [ ] Frontend build warns clean; bundle < 400 kB initial
 - [ ] Playwright E2E: login → simulate crash → verify → assign → close
 - [ ] Load test report committed to `docs/`

@@ -33,6 +33,36 @@ async function parseBody(res: Response) {
   try { return JSON.parse(text); } catch { return text; }
 }
 
+// Single in-flight refresh shared by every request that hits 401 at the same
+// moment. Refresh tokens rotate server-side, so parallel refreshes would revoke
+// each other and log the user out.
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function refreshSession(): Promise<boolean> {
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    const refresh = tokenStore.getRefresh();
+    if (!refresh) return false;
+    try {
+      const res = await fetch(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refresh }),
+      });
+      if (!res.ok) return false;
+      const body = (await res.json()) as { access_token: string; refresh_token?: string };
+      // Store BOTH tokens: the presented refresh token was just revoked by rotation.
+      tokenStore.set(body.access_token, body.refresh_token);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      refreshInFlight = null; // callers already awaiting keep their reference
+    }
+  })();
+  return refreshInFlight;
+}
+
 export async function api<T = unknown>(path: string, options: RequestInit = {}, retry = true): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -43,17 +73,7 @@ export async function api<T = unknown>(path: string, options: RequestInit = {}, 
 
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   if (res.status === 401 && retry && tokenStore.getRefresh()) {
-    // one transparent refresh attempt
-    const refreshRes = await fetch(`${API_BASE}/auth/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: tokenStore.getRefresh() }),
-    });
-    if (refreshRes.ok) {
-      const body = await refreshRes.json();
-      tokenStore.set(body.access_token);
-      return api<T>(path, options, false);
-    }
+    if (await refreshSession()) return api<T>(path, options, false);
     tokenStore.clear();
     window.dispatchEvent(new Event('raksha:unauthorized'));
   }

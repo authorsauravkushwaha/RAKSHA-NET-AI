@@ -44,7 +44,10 @@ def stop(db: Session = Depends(get_db), user=Depends(require_permission("simulat
 
 @router.post("/reset")
 def reset(db: Session = Depends(get_db), user=Depends(require_permission("simulation:run"))):
-    status = simulation_service.reset()
+    try:
+        status = simulation_service.reset()
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc))
     write_audit(db, user.id, "simulation.reset", "simulation", "", {})
     db.commit()
     return {"status": status, "message": "Demo state restored to seed baseline (all data simulated)."}

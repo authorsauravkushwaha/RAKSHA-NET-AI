@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import logging
 
-from datetime import datetime, timezone
+import json
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.api.deps import client_ip, require_permission
 from app.core.database import get_db
-from app.models import Sensor, SensorHeartbeat, TelemetryEvent
+from app.models import RoadSegment, Sensor, SensorHeartbeat, TelemetryEvent
 from app.services import cassandra_store
 from app.schemas import SensorCreate, TelemetryIngest
 from app.services import serialize
@@ -54,15 +55,52 @@ def get_sensor(sensor_id: str, db: Session = Depends(get_db), user=Depends(requi
 
 
 @router.post("/telemetry", status_code=201)
-def ingest_telemetry(body: TelemetryIngest, db: Session = Depends(get_db),
+def ingest_telemetry(body: TelemetryIngest, request: Request, db: Session = Depends(get_db),
                      user=Depends(require_permission("sensors:write"))):
     sensor = db.query(Sensor).filter_by(code=body.sensor_code).first() if body.sensor_code else None
+    if body.sensor_code and not sensor:
+        raise HTTPException(404, f"Sensor {body.sensor_code} is not registered")
+    segment_id = body.road_segment_id
+    if body.road_segment_code:
+        seg = db.query(RoadSegment).filter_by(code=body.road_segment_code).first()
+        if not seg:
+            raise HTTPException(404, f"Road segment {body.road_segment_code} not found")
+        segment_id = seg.id
+    meta = dict(body.meta)
+    # ---- provenance contract: 'real' must be traceable to a real instrument + calibration
+    if body.raw_source == "real":
+        problems = []
+        if not sensor:
+            problems.append("sensor_code of a registered non-simulated sensor")
+        elif sensor.is_simulated:
+            problems.append(f"sensor {sensor.code} is flagged is_simulated=true")
+        if body.observed_at is None:
+            problems.append("observed_at (producer timestamp)")
+        if body.speed_kmh is not None and not (meta.get("method") and meta.get("calibration_ref")):
+            problems.append("meta.method and meta.calibration_ref for a measured speed")
+        if problems:
+            raise HTTPException(422, {"detail": "raw_source=real refused — field data needs provenance",
+                                      "missing": problems,
+                                      "hint": "Send as raw_source=estimated/uploaded, or fix provenance. "
+                                              "See docs/pilot-protocol.md"})
+    observed = body.observed_at
+    if observed is not None and observed.tzinfo is None:
+        observed = observed.replace(tzinfo=timezone.utc)
+    if observed is not None and observed > datetime.now(timezone.utc) + timedelta(minutes=5):
+        raise HTTPException(422, "observed_at is in the future")
     t = TelemetryEvent(sensor_id=sensor.id if sensor else None,
-                       road_segment_id=body.road_segment_id or (sensor.road_segment_id if sensor else None),
+                       road_segment_id=segment_id or (sensor.road_segment_id if sensor else None),
                        vehicle_track_id=body.vehicle_track_id, vehicle_type=body.vehicle_type,
                        speed_kmh=body.speed_kmh, heading_deg=body.heading_deg,
-                       lat=body.lat, lng=body.lng, event_type=body.event_type, raw_source=body.raw_source)
+                       lat=body.lat, lng=body.lng, event_type=body.event_type, raw_source=body.raw_source,
+                       observed_at=observed, meta=json.dumps(meta, default=str))
     db.add(t)
+    if body.raw_source == "real":
+        # Field data is an attestation by an authorized user: record who vouched for it.
+        db.flush()
+        write_audit(db, user.id, "telemetry.ingest_real", "telemetry_event", t.id,
+                    {"sensor_code": sensor.code if sensor else None, "method": meta.get("method"),
+                     "calibration_ref": meta.get("calibration_ref")}, client_ip(request))
     if sensor:
         sensor.last_heartbeat = datetime.now(timezone.utc)
         if sensor.status == "offline":

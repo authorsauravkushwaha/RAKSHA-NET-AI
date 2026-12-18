@@ -37,7 +37,9 @@ def telemetry(t) -> dict:
     return {"id": t.id, "sensor_id": t.sensor_id, "road_segment_id": t.road_segment_id,
             "vehicle_track_id": t.vehicle_track_id, "vehicle_type": t.vehicle_type,
             "speed_kmh": t.speed_kmh, "heading_deg": t.heading_deg, "lat": t.lat, "lng": t.lng,
-            "event_type": t.event_type, "raw_source": t.raw_source, "created_at": ts(t.created_at)}
+            "event_type": t.event_type, "raw_source": t.raw_source,
+            "observed_at": ts(t.observed_at) if getattr(t, "observed_at", None) else None,
+            "meta": jload(getattr(t, "meta", None), {}), "created_at": ts(t.created_at)}
 
 def risk_assessment(r) -> dict:
     return {"id": r.id, "road_segment_id": r.road_segment_id, "risk_score": r.risk_score,

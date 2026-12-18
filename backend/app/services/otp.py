@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 
 from app.core.config import get_settings
 from app.core.redis_client import get_redis
+from app.services import otp_delivery
 
 log = logging.getLogger("rakshanet.otp")
 
@@ -67,13 +68,14 @@ def request_otp(target: str, purpose: str = "login") -> dict:
     if settings.otp_resend_cooldown_seconds > 0:  # fakeredis requires TTL >= 1
         redis.setex(cooldown_key, settings.otp_resend_cooldown_seconds, "1")
 
-    provider = delivery_provider()
-    delivered_via = "server-log (development)"
-    if provider == "sms":
-        delivered_via = "sms-gateway (STUB — integrate your provider)"
-        log.warning("OTP SMS provider is a stub; code for %s was NOT sent over network", clean)
-    else:
-        log.info("OTP for %s (%s): %s  [development delivery — never enable in production]", clean, purpose, code)
+    try:
+        result = otp_delivery.send_otp(clean, code, purpose, settings.otp_ttl_seconds)
+    except otp_delivery.DeliveryError as exc:
+        # Do not leave a live code behind if nobody received it.
+        redis.delete(_key(purpose, clean), cooldown_key)
+        log.error("OTP delivery failed for %s: %s", clean, exc)
+        raise OTPError("Could not deliver the one-time code; try again or contact support", 502)
+    delivered_via = f"{result.provider} ({result.channel})"
 
     payload = {"message": "OTP sent", "delivery": delivered_via,
                "expires_in_seconds": settings.otp_ttl_seconds}

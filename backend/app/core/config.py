@@ -71,6 +71,32 @@ class Settings(BaseSettings):
     neo4j_user: str = "neo4j"
     neo4j_password: str = ""
 
+    # --- Data bootstrap ---
+    # Demo dataset (known-password accounts, simulated roads, ambulances, hospitals).
+    # Defaults ON outside production, forced OFF in production unless explicitly enabled
+    # for a staging-style demo on a throwaway database.
+    seed_demo_data: bool = True
+    bootstrap_admin_email: str = ""           # first SYSTEM_ADMIN in production
+    bootstrap_admin_password: str = ""
+
+    # --- HTTP hardening ---
+    hsts_enabled: bool = False                # set true behind TLS (deploy/nginx terminates TLS)
+    trusted_proxies: str = ""                 # comma-separated proxy IPs allowed to set X-Forwarded-For
+    rate_limit_per_minute: int = 240          # per client IP, all routes (0 disables)
+    rate_limit_auth_per_minute: int = 20      # login / OTP / refresh
+    rate_limit_telemetry_per_minute: int = 600  # roadside gateways post often; tune per fleet
+
+    # --- OTP delivery ---
+    # log      -> code written to server log (development only)
+    # webhook  -> POST JSON to OTP_WEBHOOK_URL (generic SMS/email gateway)
+    # msg91    -> MSG91 Flow API (India)        needs OTP_API_KEY + OTP_TEMPLATE_ID
+    # twilio   -> Twilio Messages API           needs OTP_API_KEY ("SID:TOKEN") + OTP_SENDER_ID
+    otp_provider: str = "log"
+    otp_webhook_url: str = ""
+    otp_api_key: str = ""
+    otp_sender_id: str = ""
+    otp_template_id: str = ""
+
     # --- OTP policy ---
     otp_ttl_seconds: int = 300
     otp_max_attempts: int = 5
@@ -96,12 +122,45 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         return self.environment.lower() == "production"
 
+    @property
+    def trusted_proxy_list(self) -> tuple[str, ...]:
+        return tuple(p.strip() for p in self.trusted_proxies.split(",") if p.strip())
+
+    def production_problems(self) -> list[str]:
+        """Every reason this configuration must not run as production. Empty == OK."""
+        if not self.is_production:
+            return []
+        problems: list[str] = []
+        if self.secret_key == "dev-only-change-me-in-production":
+            problems.append("SECRET_KEY is the development default")
+        if self.database_url.startswith("sqlite"):
+            problems.append("DATABASE_URL is SQLite; production requires PostgreSQL")
+        if not self.redis_url:
+            problems.append("REDIS_URL unset; sessions, OTP and rate limiting need Redis")
+        if any(o.startswith("http://") and "localhost" not in o and "127.0.0.1" not in o
+               for o in self.cors_origin_list):
+            problems.append("CORS_ORIGINS contains a plaintext http:// origin")
+        if self.otp_provider == "log":
+            problems.append("OTP_PROVIDER=log would write one-time codes to logs")
+        if self.otp_provider != "log" and self.otp_provider != "webhook" and not self.otp_api_key:
+            problems.append(f"OTP_PROVIDER={self.otp_provider} requires OTP_API_KEY")
+        if self.otp_provider == "webhook" and not self.otp_webhook_url.startswith("https://"):
+            problems.append("OTP_WEBHOOK_URL must be https:// in production")
+        if self.rate_limit_per_minute <= 0:
+            problems.append("RATE_LIMIT_PER_MINUTE is disabled")
+        if self.seed_demo_data and os.environ.get("SEED_DEMO_DATA", "").lower() not in ("1", "true", "yes"):
+            # default True must not leak into production silently; require an explicit opt-in
+            problems.append("SEED_DEMO_DATA would create demo accounts with public passwords; "
+                            "set SEED_DEMO_DATA=false (or explicitly true for a throwaway demo DB)")
+        if not self.seed_demo_data and not (self.bootstrap_admin_email and self.bootstrap_admin_password):
+            problems.append("No demo data and no BOOTSTRAP_ADMIN_EMAIL/BOOTSTRAP_ADMIN_PASSWORD — nobody could log in")
+        return problems
+
     def validate_production(self) -> None:
-        if self.is_production and self.secret_key == "dev-only-change-me-in-production":
-            raise RuntimeError(
-                "SECRET_KEY is set to the development default. "
-                "Set a strong SECRET_KEY before starting in production."
-            )
+        problems = self.production_problems()
+        if problems:
+            raise RuntimeError("Refusing to start with ENVIRONMENT=production:\n  - "
+                               + "\n  - ".join(problems))
 
 
 @lru_cache

@@ -5,21 +5,92 @@ on:
   pull_request:
 
 jobs:
-  backend:
+  backend-sqlite:
+    name: Backend tests (SQLite, fast path)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install deps
+          cache: pip
+      - run: pip install -r backend/requirements-test.txt
+      - run: cd backend && python -m pytest -q
+
+  backend-postgres:
+    name: Backend on PostgreSQL 16 + Redis 7 (migrations, drift check, tests)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: raksha
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: rakshanet_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U raksha -d rakshanet_ci"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 3s --health-retries 5
+    env:
+      DATABASE_URL: postgresql+psycopg://raksha:ci_password@localhost:5432/rakshanet_ci
+      TEST_DATABASE_URL: postgresql+psycopg://raksha:ci_password@localhost:5432/rakshanet_ci
+      REDIS_URL: redis://localhost:6379/0
+      SECRET_KEY: ci-only-secret-key-not-for-real-use-0123456789
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r backend/requirements-prod.txt -r backend/requirements-test.txt
+      - name: Migrate empty database to head
+        run: cd backend && python -m alembic upgrade head && python -m alembic current
+      - name: Schema drift — models must match migrations
         run: |
-          python -m pip install --upgrade pip
-          pip install -r backend/requirements-test.txt
-      - name: Tests
+          cd backend
+          if ! python -m alembic check 2>&1 | tee /tmp/drift.log; then
+            grep -vE '^INFO' /tmp/drift.log | tail -6 | while read -r l; do echo "::error title=alembic drift::${l}"; done
+            exit 1
+          fi
+      - name: Downgrade/upgrade round-trip
+        run: cd backend && python -m alembic downgrade base && python -m alembic upgrade head
+      - name: Tests against PostgreSQL + real Redis
         run: cd backend && python -m pytest -q
-      - name: Schema drift check (Alembic heads)
-        run: cd backend && python -m alembic heads
+      - name: Production boot gate (must refuse unsafe config, accept hardened one)
+        run: |
+          cd backend
+          set +e
+          ENVIRONMENT=production OTP_PROVIDER=log python -c "from app.core.config import get_settings; get_settings().validate_production()" && { echo "gate did not fire"; exit 1; }
+          set -e
+          ENVIRONMENT=production OTP_PROVIDER=webhook OTP_WEBHOOK_URL=https://sms.example.org/send \
+          CORS_ORIGINS=https://control.example.org SEED_DEMO_DATA=false \
+          BOOTSTRAP_ADMIN_EMAIL=ops@example.org BOOTSTRAP_ADMIN_PASSWORD=ci-bootstrap-password-1 \
+          python -c "from app.core.config import get_settings; get_settings().validate_production(); print('production gate OK')"
+      - name: Boot API in production mode and probe
+        run: |
+          cd backend
+          # fresh schema: the pytest step above seeded demo data into this database
+          python -m alembic downgrade base && python -m alembic upgrade head
+          ENVIRONMENT=production OTP_PROVIDER=webhook OTP_WEBHOOK_URL=https://sms.example.org/send \
+          CORS_ORIGINS=https://control.example.org HSTS_ENABLED=true SEED_DEMO_DATA=false \
+          BOOTSTRAP_ADMIN_EMAIL=ops@example.org BOOTSTRAP_ADMIN_PASSWORD=ci-bootstrap-password-1 \
+          uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/uvicorn.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/api/v1/health >/dev/null && break; sleep 1; done
+          fails=0
+          check() { if echo "$3" | grep -Eq "$2"; then echo "ok   $1"; else echo "::error title=prod-boot $1::expected /$2/ got: $(echo "$3" | tr '\n' ' ' | cut -c1-600)"; fails=$((fails+1)); fi; }
+          H=$(curl -si http://127.0.0.1:8000/api/v1/health | tr 'A-Z' 'a-z')
+          check health '"status":"ok"' "$H"
+          check hsts 'strict-transport-security' "$H"
+          check csp 'content-security-policy' "$H"
+          check openapi '^200$' "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/v1/openapi.json)"
+          check demo-login-refused '^401$' "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"authority@raksha-net.demo","password":"Authority@Raksha123"}')"
+          check bootstrap-login '^200$' "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"ops@example.org","password":"ci-bootstrap-password-1"}')"
+          [ "$fails" = "0" ] || { tail -30 /tmp/uvicorn.log | while read -r l; do echo "::error title=uvicorn::${l}"; done; exit 1; }
 
   frontend:
     runs-on: ubuntu-latest
@@ -30,12 +101,122 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install
-        run: cd frontend && npm ci || npm install
-      - name: Tests
-        run: cd frontend && npm test
-      - name: Build
-        run: cd frontend && npm run build
+      - run: cd frontend && (npm ci || npm install)
+      - run: cd frontend && npm test
+      - run: cd frontend && npm run build
+
+  firmware:
+    name: Firmware host-side compile + protocol tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: hardware/esp32-firmware/host-test/run.sh
+
+  firmware-esp32:
+    name: Firmware compiles for ESP32 target (arduino-esp32 ${{ matrix.core }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        core: ["2.0.17", "3.1.1"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install arduino-cli
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR=/usr/local/bin sh
+          arduino-cli version
+      - name: Install ESP32 core + libraries
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@${{ matrix.core }}
+          arduino-cli lib install "PubSubClient" "DHT sensor library" "Adafruit Unified Sensor" "BH1750"
+      - name: Compile raksha_node for esp32:esp32:esp32
+        run: |
+          # arduino-cli requires <folder>/<folder>.ino; stage the sketch under its own name
+          mkdir -p /tmp/sketch/raksha_node
+          cp hardware/esp32-firmware/raksha_node.ino hardware/esp32-firmware/raksha_protocol.h /tmp/sketch/raksha_node/
+          set +e
+          arduino-cli compile --fqbn esp32:esp32:esp32 --warnings more \
+            --build-property "compiler.cpp.extra_flags=-DWIFI_SSID=\"ci-lab\" -DWIFI_PASS=\"ci-only\" -DNODE_ID=\"gw-ci-001\" -DSITE_ID=\"wb-nh16-km112-113\"" \
+            --output-dir /tmp/fw /tmp/sketch/raksha_node 2>&1 | tee /tmp/compile.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" != "0" ]; then
+            grep -E 'error|Error' /tmp/compile.log | head -8 | while read -r l; do echo "::error title=esp32 compile::${l}"; done
+            exit "$rc"
+          fi
+          ls -la /tmp/fw
+          grep -E 'Sketch uses|Global variables' /tmp/compile.log || true
+      - name: Keep the binary as evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: raksha_node-esp32-core-${{ matrix.core }}
+          path: /tmp/fw/*.bin
+          if-no-files-found: error
+
+  stack-smoke:
+    name: Build and boot the production stack (compose, TLS edge, Postgres, Redis)
+    runs-on: ubuntu-latest
+    env:
+      SECRET_KEY: ci-only-secret-key-not-for-real-use-0123456789
+      POSTGRES_PASSWORD: ci_pg_password
+      REDIS_PASSWORD: ci_redis_password
+      PUBLIC_ORIGIN: https://localhost
+      OTP_PROVIDER: webhook
+      OTP_WEBHOOK_URL: https://sms.example.org/send
+      SEED_DEMO_DATA: "false"
+      BOOTSTRAP_ADMIN_EMAIL: ops@example.org
+      BOOTSTRAP_ADMIN_PASSWORD: ci-bootstrap-password-1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose files
+        run: |
+          docker compose -f docker-compose.yml config -q
+          docker compose -f deploy/docker-compose.prod.yml --profile routing config -q
+      - name: Self-signed certificate for the edge
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=localhost" \
+            -keyout deploy/certs/privkey.pem -out deploy/certs/fullchain.pem
+      - name: Build images and start the stack
+        run: docker compose -f deploy/docker-compose.prod.yml up -d --build --wait --wait-timeout 300
+      - name: Probe through the TLS edge
+        run: |
+          fails=0
+          check() { # name, expected-regex, observed
+            if echo "$3" | grep -Eq "$2"; then echo "ok   $1 -> $3"; else echo "::error title=probe $1::expected /$2/ got: $(echo "$3" | tr '\n' ' ' | cut -c1-600)"; fails=$((fails+1)); fi; }
+          H=$(curl -sk -D - -o /tmp/body https://localhost/api/v1/health; echo; cat /tmp/body)
+          check health-status '"status":"ok"' "$H"
+          check hsts 'strict-transport-security' "$(echo "$H" | tr 'A-Z' 'a-z')"
+          check csp 'content-security-policy' "$(echo "$H" | tr 'A-Z' 'a-z')"
+          check xfo 'x-frame-options: deny' "$(echo "$H" | tr 'A-Z' 'a-z')"
+          check http-redirect '^301$' "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/api/v1/health)"
+          check dashboard-html 'id="root"' "$(curl -sk https://localhost/ | head -c 2000)"
+          check demo-login-refused '^401$' "$(curl -sk -o /dev/null -w '%{http_code}' -X POST https://localhost/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"authority@raksha-net.demo","password":"Authority@Raksha123"}')"
+          LOGIN=$(curl -sk -X POST https://localhost/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"ops@example.org","password":"ci-bootstrap-password-1"}')
+          check bootstrap-login 'access_token' "$LOGIN"
+          TOKEN=$(echo "$LOGIN" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("access_token",""))' 2>/dev/null || true)
+          check alembic-owned-schema '[0-9a-f]{12}' "$(docker compose -f deploy/docker-compose.prod.yml exec -T postgres psql -U raksha -d rakshanet -tAc 'select version_num from alembic_version')"
+          check demo-reset-refused '^403$' "$(curl -sk -o /dev/null -w '%{http_code}' -X POST https://localhost/api/v1/simulation/reset -H "Authorization: Bearer $TOKEN")"
+          # WebSocket upgrade needs HTTP/1.1 (h2 has no Upgrade header; browsers do the same for wss://)
+          curl -sk --http1.1 --max-time 5 -D /tmp/ws -o /dev/null -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "https://localhost/api/v1/ws/monitoring?token=$TOKEN" || true
+          check websocket-upgrade ' 101' "$(cat /tmp/ws)"
+          RL=$(for i in $(seq 1 30); do curl -sk -o /dev/null -w '%{http_code}\n' -X POST https://localhost/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"a@b.cc","password":"x"}'; done | sort | uniq -c | tr '\n' ';')
+          check edge-rate-limit '(503|429)' "$RL"
+          check api-docs '^200$' "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/api/docs)"
+          echo "probe failures: $fails"; [ "$fails" = "0" ]
+      - name: Logs on failure
+        if: failure()
+        run: |
+          docker compose -f deploy/docker-compose.prod.yml ps -a
+          docker compose -f deploy/docker-compose.prod.yml logs --no-color | tail -200
+          for svc in backend edge postgres redis; do
+            docker compose -f deploy/docker-compose.prod.yml logs --no-color --tail 4 "$svc" 2>/dev/null | tr '\n' ' ' | cut -c1-900 | xargs -0 -I{} echo "::error title=$svc::{}"
+          done
+      - name: Tear down
+        if: always()
+        run: docker compose -f deploy/docker-compose.prod.yml down -v
 
   honesty-rails:
     runs-on: ubuntu-latest

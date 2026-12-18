@@ -110,6 +110,12 @@ class SimulationService:
         return self.status()
 
     def reset(self) -> dict:
+        """Wipe operational tables and re-seed the demo baseline.
+        Destructive by design — only permitted when the deployment runs the demo dataset."""
+        from app.core.config import get_settings
+        if not get_settings().seed_demo_data:
+            raise PermissionError("Demo reset is disabled: this deployment does not run the demo dataset "
+                                  "(SEED_DEMO_DATA=false). Resetting would delete real incident records.")
         self.stop()
         db = SessionLocal()
         try:
