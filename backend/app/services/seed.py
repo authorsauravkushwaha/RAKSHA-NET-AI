@@ -16,13 +16,15 @@ from app.models import (Ambulance, CrashIncident, Hospital, HospitalCapability,
                         NearMissEvent, NotificationHistory, RiskAssessment, Role,
                         RoadSegment, Sensor, TelemetryEvent, User, Alert)
 
+# (email, full_name, role, password, phone) — phones are demo-only pseudo-numbers used by the
+# OTP flow; they never receive real SMS (delivery provider defaults to server-log in dev).
 DEMO_ACCOUNTS = [
-    ("admin@raksha-net.demo", "System Administrator", "SYSTEM_ADMIN", "Admin@Raksha123"),
-    ("authority@raksha-net.demo", "Highway Authority Officer", "AUTHORITY", "Authority@Raksha123"),
-    ("dispatcher@raksha-net.demo", "Emergency Dispatcher", "DISPATCHER", "Dispatch@Raksha123"),
-    ("paramedic@raksha-net.demo", "Paramedic Responder", "PARAMEDIC", "Paramedic@Raksha123"),
-    ("driver@raksha-net.demo", "Demo Driver", "DRIVER", "Driver@Raksha123"),
-    ("analyst@raksha-net.demo", "Safety Analyst", "ANALYST", "Analyst@Raksha123"),
+    ("admin@raksha-net.demo", "System Administrator", "SYSTEM_ADMIN", "Admin@Raksha123", "+919830000001"),
+    ("authority@raksha-net.demo", "Highway Authority Officer", "AUTHORITY", "Authority@Raksha123", "+919830000002"),
+    ("dispatcher@raksha-net.demo", "Emergency Dispatcher", "DISPATCHER", "Dispatch@Raksha123", "+919830000003"),
+    ("paramedic@raksha-net.demo", "Paramedic Responder", "PARAMEDIC", "Paramedic@Raksha123", "+919830000004"),
+    ("driver@raksha-net.demo", "Demo Driver", "DRIVER", "Driver@Raksha123", "+919830000005"),
+    ("analyst@raksha-net.demo", "Safety Analyst", "ANALYST", "Analyst@Raksha123", "+919830000006"),
 ]
 
 SEGMENTS = [
@@ -73,12 +75,15 @@ def seed_roles_users(db: Session) -> None:
         if not db.query(Role).filter_by(name=role_name).first():
             db.add(Role(name=role_name, description=f"{role_name.replace('_', ' ').title()} role"))
     db.commit()
-    for email, full_name, role_name, password in DEMO_ACCOUNTS:
-        if db.query(User).filter_by(email=email).first():
+    for email, full_name, role_name, password, phone in DEMO_ACCOUNTS:
+        existing = db.query(User).filter_by(email=email).first()
+        if existing:
+            if not existing.phone:  # backfill phones for OTP demo on older databases
+                existing.phone = phone
             continue
         role = db.query(Role).filter_by(name=role_name).first()
         db.add(User(email=email, full_name=full_name, hashed_password=hash_password(password),
-                    role_id=role.id, is_active=True))
+                    role_id=role.id, is_active=True, phone=phone))
     db.commit()
 
 

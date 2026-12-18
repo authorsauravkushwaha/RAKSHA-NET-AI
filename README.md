@@ -58,6 +58,9 @@ data/           Schemas, provenance policy, synthetic fixtures.
   samples — i.e. it fits the rules, not the road). **No crash-prediction or mortality-reduction claim is made.**
 - No automatic emergency dialing, no enforcement, no fines — ever. Humans dispatch.
 
+## Data tier (polyglot persistence)
+PostgreSQL is the system of record. **Redis** powers login-adjacent state — OTPs (hashed, ≤5 min TTL), refresh-session rotation/denylist, HTTP rate limiting and the analytics cache-aside. **MongoDB** stores flexible evidence blobs (additive). **Cassandra** is the append-only telemetry sink (TTL 90 d). **Elasticsearch** drives typo-tolerant global search ("Kharagpoor" → Kharagpur); without ES the API serves a clearly-labelled local fuzzy matcher — never a bare "not found". **Neo4j** holds the derived segment↔incident↔asset relationship graph. Full placement matrix + degraded modes: `docs/architecture-data-tiers.md`. Dev boots with an in-memory Redis shim and all other stores disabled — demo works zero-infrastructure; compose provisions everything (`docker compose up`).
+
 ## Country deployment
 Runtime-selectable profiles (`COUNTRY_PROFILE=IN|NP|BD|KE|DE|SE|GENERIC`) or JSON overrides
 (`COUNTRY_CONFIG_PATH`). See `docs/country-profile.md`. Bundled profiles are planning defaults —

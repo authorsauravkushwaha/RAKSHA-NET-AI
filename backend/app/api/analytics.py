@@ -10,6 +10,7 @@ from app.api.deps import require_permission
 from app.core.database import get_db
 from app.models import (Ambulance, CrashIncident, EmergencyAssignment, NearMissEvent,
                         RiskAssessment, RoadSegment, Alert)
+from app.services.cache import cache_get, cache_set
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -21,6 +22,11 @@ def _days_ago(n: int) -> datetime:
 @router.get("/overview")
 def overview(days: int = 30, db: Session = Depends(get_db),
              user=Depends(require_permission("analytics:read"))):
+    cache_key = f"analytics:overview:{days}"
+    cached = cache_get(cache_key)
+    if cached is not None:
+        cached["cached"] = True
+        return cached
     since = _days_ago(days)
     segments = db.query(RoadSegment).count()
     # latest assessment per segment
@@ -46,7 +52,7 @@ def overview(days: int = 30, db: Session = Depends(get_db),
     ambulances_available = db.query(func.count(Ambulance.id)).filter(Ambulance.availability == "available").scalar() or 0
     emergency_alerts = db.query(func.count(Alert.id)).filter(
         Alert.created_at >= since, Alert.level.in_(["danger", "critical"])).scalar() or 0
-    return {
+    result = {
         "window_days": days,
         "monitored_segments": segments,
         "current_high_risk_segments": high_risk,
@@ -61,6 +67,9 @@ def overview(days: int = 30, db: Session = Depends(get_db),
         "measurement_note": "Counts above are measured from stored events (mostly simulated in demo). "
                             "No lives-saved or crash-reduction percentages are reported — see docs/limitations.",
     }
+    cache_set(cache_key, result, ttl_seconds=15)
+    result["cached"] = False
+    return result
 
 
 @router.get("/road-risk")

@@ -11,6 +11,7 @@ from app.core.database import get_db
 from app.models import (Ambulance, CrashIncident, EmergencyAssignment, Hospital,
                         HospitalCapability, IncidentEvidence, RoutingRecord)
 from app.schemas import AssignRequest, RecommendRequest
+from app.services import neo4j_store
 from app.services import serialize
 from app.services import routing
 from app.services.audit import write_audit
@@ -140,6 +141,10 @@ def assign(body: AssignRequest, request: Request, db: Session = Depends(get_db),
                 {"ambulance_id": ambulance.id, "hospital_id": hospital.id if hospital else None,
                  "override": bool(body.hospital_id), "note": body.note}, client_ip(request))
     db.commit()
+    neo4j_store.sync_dispatch(incident.id, ambulance.code, hospital.name if hospital else "unknown",
+                              None, route["duration_min"])
+    neo4j_store.sync_incident(getattr(incident, "road_segment_id", None) or "unassigned",
+                              incident.id, incident.state, float(incident.detection_confidence or 0))
     db.refresh(assignment)
     return {"assignment": serialize.assignment(assignment),
             "ambulance": serialize.ambulance(ambulance),

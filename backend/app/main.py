@@ -12,8 +12,8 @@ from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
-from app.api import (admin, ambulances, analytics, auth, emergency, hospitals,
-                     incidents, near_miss, risk, roads, sensors, simulation,
+from app.api import (admin, ambulances, analytics, auth, emergency, evidence, hospitals,
+                     incidents, near_miss, risk, roads, search, sensors, simulation,
                      alerts, users, ws)
 from app.services.seed import seed_all
 
@@ -77,7 +77,8 @@ async def unhandled_handler(_: Request, exc: Exception):
 
 API_PREFIX = "/api/v1"
 for module in (auth, roads, sensors, risk, near_miss, incidents, ambulances,
-               hospitals, emergency, analytics, simulation, alerts, users, admin, ws):
+               hospitals, emergency, analytics, simulation, alerts, users, admin,
+               search, evidence, ws):
     app.include_router(module.router, prefix=API_PREFIX)
 
 

@@ -29,6 +29,28 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
+def _otp_target(v: str) -> str:
+    v = v.strip().lower()
+    if len(v) < 5 or len(v) > 64:
+        raise ValueError("Provide a valid phone number or email")
+    return v
+
+
+class OtpRequestBody(BaseModel):
+    target: str                                   # phone (+91…) or email
+    purpose: Literal["login"] = "login"
+
+    _check = field_validator("target")(_otp_target)  # type: ignore[assignment]
+
+
+class OtpVerifyBody(BaseModel):
+    target: str
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    purpose: Literal["login"] = "login"
+
+    _check = field_validator("target")(_otp_target)  # type: ignore[assignment]
+
+
 # ----------------------------------------------------------------- roads / sensors
 class RoadSegmentCreate(BaseModel):
     code: str = Field(min_length=3, max_length=64, pattern=r"^[A-Z0-9\-]+$")

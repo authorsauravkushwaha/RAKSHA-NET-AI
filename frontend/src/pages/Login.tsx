@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth, homeRouteFor } from '../contexts/AuthContext';
 import { ApiError } from '../lib/api';
+import type { RoleName } from '../lib/types';
 
 const DEMO_ACCOUNTS = [
   { role: 'Authority', email: 'authority@raksha-net.demo', password: 'Authority@Raksha123' },
@@ -12,11 +13,17 @@ const DEMO_ACCOUNTS = [
   { role: 'Paramedic', email: 'paramedic@raksha-net.demo', password: 'Paramedic@Raksha123' },
 ];
 
+type Mode = 'password' | 'otp';
+
 export default function Login() {
-  const { login } = useAuth();
+  const { login, requestOtp, otpLogin } = useAuth();
   const navigate = useNavigate();
+  const [mode, setMode] = useState<Mode>('password');
   const [email, setEmail] = useState('authority@raksha-net.demo');
   const [password, setPassword] = useState('Authority@Raksha123');
+  const [otpTarget, setOtpTarget] = useState('+919830000005');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState<{ delivery: string; expires_in_seconds: number; dev_otp?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -26,9 +33,36 @@ export default function Login() {
     setBusy(true);
     try {
       const user = await login(email.trim().toLowerCase(), password);
-      navigate(homeRouteFor(user.role), { replace: true });
+      navigate(homeRouteFor(user.role as RoleName), { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? String(err.detail ?? err.message) : 'Sign-in failed — is the backend running?');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendOtp = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await requestOtp(otpTarget.trim());
+      setOtpSent(res);
+    } catch (err) {
+      setError(err instanceof ApiError ? String(err.detail ?? err.message) : 'Could not send OTP');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verifyOtpAndSignIn = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const user = await otpLogin(otpTarget.trim(), otpCode.trim());
+      navigate(homeRouteFor(user.role as RoleName), { replace: true });
+    } catch (err) {
+      setError(err instanceof ApiError ? String(err.detail ?? err.message) : 'OTP verification failed');
     } finally {
       setBusy(false);
     }
@@ -71,7 +105,18 @@ export default function Login() {
           <div className="p-6">
             <h2 className="text-lg font-semibold">Sign in</h2>
             <p className="mt-0.5 text-xs text-inkdim">Authorized personnel only. Actions are audit-logged.</p>
-            <form onSubmit={submit} className="mt-5 space-y-4" noValidate={false}>
+
+            <div role="tablist" aria-label="Sign-in method" className="mt-4 grid grid-cols-2 gap-1 rounded-lg border border-edge bg-panel2 p-1 text-[11px] font-bold uppercase tracking-widest">
+              {(['password', 'otp'] as Mode[]).map((m) => (
+                <button key={m} role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setError(null); }}
+                  className={`rounded-md py-2 transition-colors ${mode === m ? 'bg-cyan-400/15 text-cyan-300 ring-1 ring-cyan-400/40' : 'text-inkdim hover:text-ink'}`}>
+                  {m === 'password' ? 'Password' : 'OTP'}
+                </button>
+              ))}
+            </div>
+
+            {mode === 'password' && (
+            <form onSubmit={submit} className="mt-4 space-y-4" noValidate={false}>
               <div>
                 <label htmlFor="email" className="mb-1 block text-[10px] font-bold uppercase tracking-widest text-inkdim">Email</label>
                 <input id="email" type="email" required autoComplete="username" value={email}
@@ -90,6 +135,44 @@ export default function Login() {
                 {busy ? 'Authenticating…' : 'Enter Control Centre'}
               </button>
             </form>
+            )}
+
+            {mode === 'otp' && (
+            <form onSubmit={verifyOtpAndSignIn} className="mt-4 space-y-4">
+              <div>
+                <label htmlFor="otp-target" className="mb-1 block text-[10px] font-bold uppercase tracking-widest text-inkdim">Registered phone or email</label>
+                <input id="otp-target" type="text" required autoComplete="tel" value={otpTarget}
+                  onChange={(e) => setOtpTarget(e.target.value)}
+                  className="w-full rounded-lg border border-edge bg-panel2 px-3 py-2 text-sm outline-none focus:border-accent" placeholder="+919830000005" />
+              </div>
+              {!otpSent ? (
+                <button type="button" onClick={sendOtp} disabled={busy}
+                  className="w-full rounded-lg border border-emerald-400/40 bg-emerald-400/10 py-2.5 text-sm font-bold uppercase tracking-widest text-emerald-300 transition-colors hover:bg-emerald-400/20 disabled:opacity-50">
+                  {busy ? 'Sending…' : 'Send one-time code'}
+                </button>
+              ) : (
+                <>
+                  <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-[11px] leading-snug text-emerald-200">
+                    Code sent via {otpSent.delivery}. Expires in {Math.round(otpSent.expires_in_seconds / 60)} min.
+                    {otpSent.dev_otp && <span className="mt-1 block font-mono text-emerald-300">dev code: {otpSent.dev_otp} <span className="text-inkdim">(dev only — never in production)</span></span>}
+                  </p>
+                  <div>
+                    <label htmlFor="otp-code" className="mb-1 block text-[10px] font-bold uppercase tracking-widest text-inkdim">6-digit code</label>
+                    <input id="otp-code" type="text" required inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                      className="w-full rounded-lg border border-edge bg-panel2 px-3 py-2 text-center text-lg tracking-[0.4em] outline-none focus:border-accent" placeholder="••••••" />
+                  </div>
+                  {error && <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</p>}
+                  <button type="submit" disabled={busy || otpCode.length !== 6}
+                    className="w-full rounded-lg border border-emerald-400/40 bg-emerald-400/10 py-2.5 text-sm font-bold uppercase tracking-widest text-emerald-300 transition-colors hover:bg-emerald-400/20 disabled:opacity-50">
+                    {busy ? 'Verifying…' : 'Verify & enter'}
+                  </button>
+                  <button type="button" onClick={() => { setOtpSent(null); setOtpCode(''); }} className="w-full text-center text-[10px] uppercase tracking-widest text-inkdim hover:text-ink">Use a different number</button>
+                </>
+              )}
+            </form>
+            )}
+
             <div className="mt-5">
               <p className="text-[10px] font-bold uppercase tracking-widest text-inkdim">Demo accounts (simulation)</p>
               <div className="mt-2 grid grid-cols-2 gap-1.5">

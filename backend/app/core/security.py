@@ -5,6 +5,7 @@ import base64
 import hashlib
 import hmac
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -44,6 +45,7 @@ def create_access_token(subject: str, extra: dict[str, Any] | None = None) -> st
     payload = {
         "sub": subject,
         "type": "access",
+        "jti": secrets.token_hex(16),
         "iat": int(_now().timestamp()),
         "exp": int((_now() + timedelta(minutes=settings.access_token_minutes)).timestamp()),
     }
@@ -57,6 +59,7 @@ def create_refresh_token(subject: str) -> str:
     payload = {
         "sub": subject,
         "type": "refresh",
+        "jti": secrets.token_hex(16),
         "iat": int(_now().timestamp()),
         "exp": int((_now() + timedelta(days=settings.refresh_token_days)).timestamp()),
     }

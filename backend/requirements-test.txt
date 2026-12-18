@@ -1,0 +1,5 @@
+# Test extras (CI + local pytest). fakeredis/mongomock are in-memory substitutes —
+# integration tests against real servers are gated on env vars and skip by default.
+-r requirements.txt
+fakeredis>=2.20
+mongomock>=4.1

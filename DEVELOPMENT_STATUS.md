@@ -14,7 +14,11 @@
 | Hardware package (ESP32 firmware, Pi gateway, MQTT protocol, BOM, wiring, safety) | ✅ Docs/code written | **Not flashed/tested on devices** |
 | RiskCast experiment pipeline | ✅ Done | `ai-engine/training/train_risk_model.py`; F1 0.88 on synthetic holdout; model card written |
 | Docs: PRD, demo script, privacy, safety, country profiles, incident-response, OpenAPI ref, data provenance | ✅ Done | `docs/` |
-| Docker Compose (postgres+postgis, redis, backend, frontend/nginx) | ✅ Written | **Not executed** (Docker unavailable in sandbox) |
+| Docker Compose (postgres, redis, mongo, cassandra, elasticsearch, neo4j, backend, frontend) | ✅ Written + YAML-validated | **Not executed** (Docker unavailable in sandbox) |
+| Redis auth tier (OTP, sessions+rotation, rate limit, cache) | ✅ Done | fakeredis tests + live HTTP verification: OTP issue/verify, logout revokes access & refresh, cache hit on 2nd analytics call |
+| Global typo-tolerant search | ✅ Done | `/api/v1/search` — ES-gated; live fallback returned related hits for "Kharagpoor" |
+| Push-reveal loading UX (Reveal + Skeleton shimmer) | ✅ Done | `Reveal.tsx`, `Skeleton.tsx`; Overview + Login + Layout global search |
+| OTP passwordless sign-in (driver flow) | ✅ Done (dev delivery) | SMS provider is a documented stub; `dev_otp` returned only outside production |
 
 ## Not done / known gaps (honest list)
 | Gap | Severity | Next step |
@@ -22,7 +26,9 @@
 | No TLS / CSP / HSTS; no rate limiting; bearer JWT in localStorage | 🔴 blocking public deploy | Ingress TLS + security headers; slowapi; httpOnly cookie refresh |
 | SQLite dev default; PostgreSQL path written but never run | 🟠 | `docker compose up` in CI with Postgres; run Alembic upgrade |
 | Analytics window filtering in Python | 🟡 scale-limited | SQL windowing or TimescaleDB; add EXPLAIN review |
-| Frontend bundle 853 kB; no code-splitting | 🟡 perf | Route-level React.lazy; target <300 kB initial |
+| Frontend bundle ~855 kB; no code-splitting | 🟡 perf | Route-level React.lazy; target <300 kB initial |
+| Cassandra/Neo4j/Elasticsearch never run against real servers | 🟠 | Boot compose stack in CI; integration tests gated on env vars land with it |
+| OTP SMS provider is a stub (dev delivery only) | 🟠 | Integrate MSG91/Twilio-class gateway behind `otp_provider` setting |
 | Leaflet tiles need internet; degrade gracefully iframe | 🟡 | Fine on real networks; self-host tiles for air-gapped sites |
 | Duplicate LifeBridge assignment rows can appear in tracking | 🟡 cosmetic | Idempotency key on recommend/assign |
 | Driver SOS path built but never clicked end-to-end with backend | 🟠 | E2E (Playwright) for driver + dispatcher journeys |

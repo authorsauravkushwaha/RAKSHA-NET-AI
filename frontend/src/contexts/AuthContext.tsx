@@ -6,6 +6,8 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<User>;
+  otpLogin: (target: string, code: string) => Promise<User>;
+  requestOtp: (target: string) => Promise<{ delivery: string; expires_in_seconds: number; dev_otp?: string }>;
   logout: () => void;
   hasRole: (...roles: RoleName[]) => boolean;
 }
@@ -41,6 +43,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user;
   }, []);
 
+  const requestOtp = useCallback(async (target: string) => {
+    return api<{ delivery: string; expires_in_seconds: number; dev_otp?: string }>('/auth/otp/request', {
+      method: 'POST',
+      body: JSON.stringify({ target }),
+    });
+  }, []);
+
+  const otpLogin = useCallback(async (target: string, code: string) => {
+    const res = await api<{ access_token: string; refresh_token: string; user: User }>('/auth/otp/verify', {
+      method: 'POST',
+      body: JSON.stringify({ target, code }),
+    });
+    tokenStore.set(res.access_token, res.refresh_token);
+    setUser(res.user);
+    return res.user;
+  }, []);
+
   const logout = useCallback(() => {
     api('/auth/logout', { method: 'POST' }).catch(() => undefined);
     tokenStore.clear();
@@ -49,7 +68,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const hasRole = useCallback((...roles: RoleName[]) => !!user?.role && roles.includes(user.role), [user]);
 
-  const value = useMemo(() => ({ user, loading, login, logout, hasRole }), [user, loading, login, logout, hasRole]);
+  const value = useMemo(() => ({ user, loading, login, logout, otpLogin, requestOtp, hasRole }),
+    [user, loading, login, logout, otpLogin, requestOtp, hasRole]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

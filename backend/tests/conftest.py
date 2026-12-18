@@ -44,3 +44,13 @@ def driver_token(client):
 
 def auth(token):
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture()
+def db_session(client):  # client boots the app (create_all + seed) before any query
+    from app.core.database import SessionLocal
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

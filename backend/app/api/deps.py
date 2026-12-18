@@ -1,37 +1,42 @@
-"""Shared API dependencies: DB session, current user, permission guards, simple rate limit."""
+"""Shared API dependencies: DB session, current user, permission guards, Redis rate limit."""
 from __future__ import annotations
 
 import time
-from collections import deque
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.redis_client import RedisUnavailable, get_redis
 from app.core.roles import has_permission
 from app.core.security import decode_token
 from app.models import User
+from app.services import sessions as session_service
 
 bearer = HTTPBearer(auto_error=False)
 
-# Simple in-memory sliding-window rate limiter (per-process). For multi-replica
-# production, back this with Redis.
 _WINDOW_SECONDS = 60
 _MAX_REQUESTS = 240
-_hits: dict[str, deque] = {}
 
 
 def rate_limit(request: Request) -> None:
+    """Fixed-window counter in Redis (shared across replicas). Fails closed for
+    OTP-sensitive scopes via otp.request_otp; fails open here with a logged fallback
+    so a cache blip cannot take the whole API down in dev."""
     key = request.client.host if request.client else "unknown"
-    now = time.time()
-    dq = _hits.setdefault(key, deque())
-    while dq and dq[0] < now - _WINDOW_SECONDS:
-        dq.popleft()
-    if len(dq) >= _MAX_REQUESTS:
+    window = int(time.time() // _WINDOW_SECONDS)
+    try:
+        redis = get_redis()
+        rkey = f"rl:http:{key}:{window}"
+        n = redis.incr(rkey)
+        if n == 1:
+            redis.expire(rkey, _WINDOW_SECONDS)
+    except RedisUnavailable:
+        return
+    if n > _MAX_REQUESTS:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                             detail="Rate limit exceeded — slow down")
-    dq.append(now)
 
 
 def get_current_user(
@@ -46,6 +51,8 @@ def get_current_user(
     user = db.query(User).filter_by(id=payload.get("sub")).first()
     if not user or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found or deactivated")
+    if session_service.is_access_revoked(payload.get("jti")):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session revoked — sign in again")
     return user
 
 

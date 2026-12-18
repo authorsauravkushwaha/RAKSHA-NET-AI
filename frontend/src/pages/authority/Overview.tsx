@@ -1,5 +1,7 @@
 import { useApi } from '../../lib/hooks';
-import { StatCard, PageHeader, Panel, Loading, ErrorBanner, Badge, DataTable, EmptyState, SimulatedTag } from '../../components/ui';
+import { StatCard, PageHeader, Panel, ErrorBanner, Badge, DataTable, EmptyState, SimulatedTag } from '../../components/ui';
+import Reveal from '../../components/Reveal';
+import { SkeletonStatGrid } from '../../components/Skeleton';
 import { timeAgo, incidentStateBadge, riskColor } from '../../lib/format';
 import { Link } from 'react-router-dom';
 import type { CrashIncident, Alert } from '../../lib/types';
@@ -23,8 +25,8 @@ export default function Overview() {
         description="Corridor-level command picture for the monitored pilot stretch. All figures derive from stored (largely simulated) events — never from invented statistics."
         right={<SimulatedTag note="pilot data" />} />
       <ErrorBanner error={error} onRetry={refresh} />
-      {loading && !data ? <Loading label="Computing corridor metrics…" /> : data && (
-        <>
+      {loading && !data ? <SkeletonStatGrid count={6} /> : data && (
+        <Reveal>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
             <StatCard label="Monitored segments" value={data.monitored_segments} tone="info" />
             <StatCard label="High-risk segments" value={data.current_high_risk_segments} tone={data.current_high_risk_segments ? 'warn' : 'ok'} sub="latest assessment" />
@@ -34,11 +36,11 @@ export default function Overview() {
             <StatCard label="Ambulances ready" value={data.ambulances_available} tone="ok" sub="simulated fleet" />
           </div>
           <p className="mt-2 text-[10px] text-inkdim">{data.measurement_note}</p>
-        </>
+        </Reveal>
       )}
 
       <div className="mt-4 grid gap-4 xl:grid-cols-5">
-        <Panel title="Recent incidents" className="xl:col-span-3"
+        <Reveal delay={80} className="xl:col-span-3"><Panel title="Recent incidents" className="h-full"
           action={<Link to="/authority/incidents" className="text-[10px] font-bold uppercase tracking-widest text-accent hover:underline">Open incidents →</Link>}>
           <DataTable<CrashIncident>
             rows={incidents?.incidents ?? []}
@@ -50,9 +52,9 @@ export default function Overview() {
               { key: 'confidence', header: 'Conf.', render: (i) => `${Math.round(i.detection_confidence * 100)}%` },
               { key: 'created_at', header: 'When', render: (i) => timeAgo(i.created_at) },
             ]} />
-        </Panel>
+        </Panel></Reveal>
 
-        <Panel title="Unacknowledged alerts" className="xl:col-span-2"
+        <Reveal delay={160} className="xl:col-span-2"><Panel title="Unacknowledged alerts" className="h-full"
           action={<Link to="/authority/alerts" className="text-[10px] font-bold uppercase tracking-widest text-accent hover:underline">All alerts →</Link>}>
           <div className="space-y-2">
             {(alerts?.alerts ?? []).length === 0 && <p className="text-xs text-inkdim">No unacknowledged alerts. Corridor is quiet (simulated feed).</p>}
@@ -67,9 +69,10 @@ export default function Overview() {
               </div>
             ))}
           </div>
-        </Panel>
+        </Panel></Reveal>
       </div>
 
+      <Reveal delay={220}>
       <div className="mt-4 grid gap-3 md:grid-cols-3">
         {[
           { step: '1 · PREDICT', text: 'RoadSense watches telemetry; RiskCast scores 0–100 with visible factors and an advisory speed capped at the legal limit.' },
@@ -82,6 +85,7 @@ export default function Overview() {
           </div>
         ))}
       </div>
+      </Reveal>
     </div>
   );
 }

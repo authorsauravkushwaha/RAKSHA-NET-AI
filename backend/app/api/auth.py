@@ -1,20 +1,72 @@
 from __future__ import annotations
 
+import secrets
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import client_ip, get_current_user, rate_limit
+from app.api.deps import bearer, client_ip, get_current_user, rate_limit
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.roles import ROLE_PERMISSIONS
 from app.core.security import create_access_token, create_refresh_token, decode_token, hash_password, verify_password
 from app.models import Role, User
-from app.schemas import LoginRequest, RefreshRequest, RegisterRequest
+from app.schemas import LoginRequest, OtpRequestBody, OtpVerifyBody, RefreshRequest, RegisterRequest
+from app.services import otp as otp_service
 from app.services import serialize
+from app.services import sessions as session_service
 from app.services.audit import write_audit
 
 router = APIRouter(prefix="/auth", tags=["auth"], dependencies=[Depends(rate_limit)])
+
+
+def _issue_token_pair(user: User) -> dict:
+    role = user.role.name if user.role else "DRIVER"
+    access = create_access_token(user.id, {"role": role, "email": user.email})
+    refresh = create_refresh_token(user.id)
+    settings = get_settings()
+    refresh_payload = decode_token(refresh, "refresh") or {}
+    session_service.register_session(user.id, refresh_payload.get("jti", ""),
+                                     settings.refresh_token_days * 86400)
+    return {"access_token": access, "refresh_token": refresh,
+            "token_type": "bearer", "user": serialize.user(user)}
+
+
+@router.post("/otp/request")
+def otp_request(body: OtpRequestBody):
+    """Start passwordless login. OTP lives ONLY in Redis (hashed, TTL ≤ 5 min)."""
+    try:
+        return otp_service.request_otp(body.target, body.purpose)
+    except otp_service.OTPError as exc:
+        raise HTTPException(exc.status_code, exc.message)
+
+
+@router.post("/otp/verify")
+def otp_verify(body: OtpVerifyBody, request: Request, db: Session = Depends(get_db)):
+    try:
+        otp_service.verify_otp(body.target, body.code, body.purpose)
+    except otp_service.OTPError as exc:
+        raise HTTPException(exc.status_code, exc.message)
+    target = body.target.strip().lower()
+    user = db.query(User).filter((User.email == target) | (User.phone == target)).first()
+    if user is None:
+        # Mirror public registration: OTP-first signups are DRIVER (least privilege).
+        role = db.query(Role).filter_by(name="DRIVER").first()
+        handle = target.split("@")[0][:40] if "@" in target else f"driver-{target[-4:]}"
+        user = User(email=target if "@" in target else f"{handle}@otp.raksha-net.demo",
+                    full_name=handle.replace(".", " ").title(),
+                    hashed_password=hash_password(secrets.token_urlsafe(24)),
+                    role_id=role.id, phone=target if "@" not in target else "", is_active=True)
+        db.add(user)
+        db.flush()
+        write_audit(db, user.id, "auth.otp_signup", "user", user.id, {"via": body.purpose}, client_ip(request))
+    if not user.is_active:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Account deactivated")
+    user.last_login = datetime.now(timezone.utc)
+    write_audit(db, user.id, "auth.otp_login", "user", user.id, {}, client_ip(request))
+    db.commit()
+    return _issue_token_pair(user)
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
@@ -44,13 +96,7 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     user.last_login = datetime.now(timezone.utc)
     write_audit(db, user.id, "auth.login", "user", user.id, {}, client_ip(request))
     db.commit()
-    role = user.role.name if user.role else "DRIVER"
-    return {
-        "access_token": create_access_token(user.id, {"role": role, "email": user.email}),
-        "refresh_token": create_refresh_token(user.id),
-        "token_type": "bearer",
-        "user": serialize.user(user),
-    }
+    return _issue_token_pair(user)
 
 
 @router.post("/refresh")
@@ -61,17 +107,41 @@ def refresh(body: RefreshRequest, db: Session = Depends(get_db)):
     user = db.query(User).filter_by(id=payload.get("sub")).first()
     if not user or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found or deactivated")
+    jti = payload.get("jti")
+    if not session_service.is_refresh_live(user.id, jti):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session revoked — sign in again")
+    # rotation: kill the presented refresh, issue a fresh pair
+    session_service.revoke_refresh(user.id, jti)
     role = user.role.name if user.role else "DRIVER"
-    return {"access_token": create_access_token(user.id, {"role": role, "email": user.email}),
-            "token_type": "bearer"}
+    access = create_access_token(user.id, {"role": role, "email": user.email})
+    new_refresh = create_refresh_token(user.id)
+    new_payload = decode_token(new_refresh, "refresh") or {}
+    settings = get_settings()
+    session_service.register_session(user.id, new_payload.get("jti", ""), settings.refresh_token_days * 86400)
+    return {"access_token": access, "refresh_token": new_refresh, "token_type": "bearer"}
 
 
 @router.post("/logout")
-def logout(request: Request, user=Depends(get_current_user), db: Session = Depends(get_db)):
-    # Stateless JWT: client discards tokens. We record the event for audit.
+def logout(request: Request, creds=Depends(bearer),
+           user=Depends(get_current_user), db: Session = Depends(get_db)):
+    access_payload = decode_token(creds.credentials, "access") if creds else {}
+    session_service.revoke_access((access_payload or {}).get("jti"), (access_payload or {}).get("exp"))
+    refresh_token = request.headers.get("x-refresh-token")  # optional explicit refresh to revoke
+    if refresh_token:
+        rp = decode_token(refresh_token, "refresh")
+        if rp:
+            session_service.revoke_refresh(user.id, rp.get("jti"))
     write_audit(db, user.id, "auth.logout", "user", user.id, {}, client_ip(request))
     db.commit()
-    return {"message": "Logged out. Discard tokens on the client."}
+    return {"message": "Logged out. Session revoked server-side."}
+
+
+@router.post("/logout-all")
+def logout_all(request: Request, user=Depends(get_current_user), db: Session = Depends(get_db)):
+    revoked = session_service.revoke_all_sessions(user.id)
+    write_audit(db, user.id, "auth.logout_all", "user", user.id, {"sessions_revoked": revoked}, client_ip(request))
+    db.commit()
+    return {"message": f"All {revoked} refresh session(s) revoked. Access tokens expire naturally."}
 
 
 @router.get("/me")

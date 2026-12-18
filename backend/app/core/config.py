@@ -52,6 +52,31 @@ class Settings(BaseSettings):
     # --- Country configuration overrides (optional JSON, see country.py) ---
     country_config_path: str = ""
 
+    # --- Redis (OTP / sessions / rate limit / cache) ---
+    redis_url: str = ""                       # e.g. redis://localhost:6379/0 ; empty => dev shim
+
+    # --- MongoDB (flexible documents: evidence blobs, unstructured payloads) ---
+    mongo_url: str = ""                       # e.g. mongodb://localhost:27017 ; empty => disabled
+    mongo_db: str = "rakshanet"
+
+    # --- Cassandra (high-volume append-only telemetry time-series) ---
+    cassandra_hosts: str = ""                 # comma-separated, e.g. cassandra1,cassandra2 ; empty => disabled
+    cassandra_keyspace: str = "rakshanet"
+
+    # --- Elasticsearch (typo-tolerant global search) ---
+    elasticsearch_url: str = ""               # e.g. http://localhost:9200 ; empty => local fuzzy fallback
+
+    # --- Neo4j (relationship graph: sensors-segments-incidents-assets) ---
+    neo4j_uri: str = ""                       # e.g. bolt://localhost:7687 ; empty => disabled
+    neo4j_user: str = "neo4j"
+    neo4j_password: str = ""
+
+    # --- OTP policy ---
+    otp_ttl_seconds: int = 300
+    otp_max_attempts: int = 5
+    otp_resend_cooldown_seconds: int = 60
+    otp_requests_per_hour: int = 5
+
     @field_validator("secret_key")
     @classmethod
     def _secret_key_strength(cls, v: str) -> str:

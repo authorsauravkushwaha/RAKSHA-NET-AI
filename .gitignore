@@ -26,3 +26,8 @@ logs/
 # Trained model artifacts (regenerate via ai-engine/training/train_risk_model.py)
 ai-engine/training/artifacts/model.joblib
 gateway-buffer.db
+
+# SQLite WAL sidecars & TS build cache
+backend/rakshanet.db-shm
+backend/rakshanet.db-wal
+*.tsbuildinfo

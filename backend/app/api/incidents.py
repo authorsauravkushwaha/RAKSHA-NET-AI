@@ -10,6 +10,7 @@ from app.api.deps import client_ip, require_permission
 from app.core.database import get_db
 from app.models import CrashIncident, IncidentEvidence, RoadSegment
 from app.schemas import EvidenceAddRequest, IncidentCreate, IncidentStatusPatch, RejectRequest, VerifyRequest
+from app.services import mongo_store
 from app.services import serialize
 from app.services.audit import create_alert, write_audit
 from app.services.crash_detection import (InvalidTransition, evaluate_verification,
@@ -100,6 +101,10 @@ def add_evidence(incident_id: str, body: EvidenceAddRequest, request: Request,
                           payload=json.dumps(body.details or {"recorded_by": user.email}),
                           confidence=body.confidence, source=body.source)
     db.add(ev)
+    mongo_store.store_evidence_blob(incident_id, body.signal_type,
+                                    {"details": body.details, "confidence": body.confidence,
+                                     "raw_source": body.source, "recorded_by": user.email},
+                                    user.email)  # best-effort; Postgres stays source of truth
     i.updated_at = datetime.now(timezone.utc)
     write_audit(db, user.id, "incidents.add_evidence", "crash_incident", i.id,
                 {"signal_type": body.signal_type, "confidence": body.confidence}, client_ip(request))

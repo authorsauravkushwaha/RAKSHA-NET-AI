@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -8,9 +10,12 @@ from sqlalchemy.orm import Session
 from app.api.deps import client_ip, require_permission
 from app.core.database import get_db
 from app.models import Sensor, SensorHeartbeat, TelemetryEvent
+from app.services import cassandra_store
 from app.schemas import SensorCreate, TelemetryIngest
 from app.services import serialize
 from app.services.audit import write_audit
+
+log = logging.getLogger("rakshanet.api.sensors")
 
 router = APIRouter(tags=["sensors"])
 
@@ -63,8 +68,16 @@ def ingest_telemetry(body: TelemetryIngest, db: Session = Depends(get_db),
         if sensor.status == "offline":
             sensor.status = "online"
     db.commit()
+    try:  # best-effort append to Cassandra time-series sink (Postgres stays system of record)
+        cassandra_store.write_telemetry({"sensor_code": body.sensor_code, "observed_at": t.created_at,
+                                         "vehicle_track_id": body.vehicle_track_id, "vehicle_type": body.vehicle_type,
+                                         "speed_kmh": body.speed_kmh, "event_type": body.event_type,
+                                         "raw_source": body.raw_source})
+    except Exception as exc:
+        log.warning("Cassandra append failed (soft-fail; Postgres kept row): %s", exc)
     db.refresh(t)
-    return {"telemetry": serialize.telemetry(t)}
+    return {"telemetry": serialize.telemetry(t),
+            "cassandra": cassandra_store.mode()}
 
 
 @router.get("/telemetry/latest")
