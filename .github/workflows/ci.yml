@@ -103,16 +103,98 @@ jobs:
       - uses: actions/checkout@v4
       - run: hardware/esp32-firmware/host-test/run.sh
 
-  compose-config:
-    name: Compose files validate
+  firmware-esp32:
+    name: Firmware compiles for ESP32 target (arduino-esp32 ${{ matrix.core }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        core: ["2.0.17", "3.1.1"]
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          SECRET_KEY=x POSTGRES_PASSWORD=x REDIS_PASSWORD=x PUBLIC_ORIGIN=https://x OTP_PROVIDER=webhook \
+      - name: Install arduino-cli
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR=/usr/local/bin sh
+          arduino-cli version
+      - name: Install ESP32 core + libraries
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@${{ matrix.core }}
+          arduino-cli lib install "PubSubClient" "DHT sensor library" "Adafruit Unified Sensor" "BH1750"
+      - name: Compile raksha_node for esp32:esp32:esp32
+        run: |
+          arduino-cli compile --fqbn esp32:esp32:esp32 --warnings more \
+            --build-property "compiler.cpp.extra_flags=-DWIFI_SSID=\"ci-lab\" -DWIFI_PASS=\"ci-only\" -DNODE_ID=\"gw-ci-001\" -DSITE_ID=\"wb-nh16-km112-113\"" \
+            --output-dir /tmp/fw hardware/esp32-firmware
+          ls -la /tmp/fw
+      - name: Keep the binary as evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: raksha_node-esp32-core-${{ matrix.core }}
+          path: /tmp/fw/*.bin
+          if-no-files-found: error
+
+  stack-smoke:
+    name: Build and boot the production stack (compose, TLS edge, Postgres, Redis)
+    runs-on: ubuntu-latest
+    env:
+      SECRET_KEY: ci-only-secret-key-not-for-real-use-0123456789
+      POSTGRES_PASSWORD: ci_pg_password
+      REDIS_PASSWORD: ci_redis_password
+      PUBLIC_ORIGIN: https://localhost
+      OTP_PROVIDER: webhook
+      OTP_WEBHOOK_URL: https://sms.example.org/send
+      SEED_DEMO_DATA: "false"
+      BOOTSTRAP_ADMIN_EMAIL: ops@example.org
+      BOOTSTRAP_ADMIN_PASSWORD: ci-bootstrap-password-1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose files
+        run: |
           docker compose -f docker-compose.yml config -q
-          SECRET_KEY=x POSTGRES_PASSWORD=x REDIS_PASSWORD=x PUBLIC_ORIGIN=https://x OTP_PROVIDER=webhook \
           docker compose -f deploy/docker-compose.prod.yml --profile routing config -q
+      - name: Self-signed certificate for the edge
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=localhost" \
+            -keyout deploy/certs/privkey.pem -out deploy/certs/fullchain.pem
+      - name: Build images and start the stack
+        run: docker compose -f deploy/docker-compose.prod.yml up -d --build --wait --wait-timeout 300
+      - name: Probe through the TLS edge
+        run: |
+          set -euxo pipefail
+          curl -sk -D /tmp/h https://localhost/api/v1/health | tee /tmp/body
+          grep -q '"status":"ok"' /tmp/body
+          grep -qi 'strict-transport-security' /tmp/h
+          grep -qi 'content-security-policy' /tmp/h
+          grep -qi 'x-frame-options: DENY' /tmp/h
+          # http -> https redirect
+          curl -s -o /dev/null -w '%{http_code}\n' http://localhost/api/v1/health | grep -q 301
+          # dashboard served
+          curl -sk https://localhost/ | grep -qi '<div id="root"'
+          # demo accounts must not exist in production; bootstrap admin must
+          curl -sk -o /dev/null -w '%{http_code}\n' -X POST https://localhost/api/v1/auth/login -H 'content-type: application/json' \
+            -d '{"email":"authority@raksha-net.demo","password":"Authority@Raksha123"}' | grep -q 401
+          TOKEN=$(curl -sk -X POST https://localhost/api/v1/auth/login -H 'content-type: application/json' \
+            -d '{"email":"ops@example.org","password":"ci-bootstrap-password-1"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+          # schema came from Alembic only (no create_all in production)
+          docker compose -f deploy/docker-compose.prod.yml exec -T postgres psql -U raksha -d rakshanet -tc "select version_num from alembic_version" | grep -q .
+          # demo reset must be refused
+          curl -sk -o /dev/null -w '%{http_code}\n' -X POST https://localhost/api/v1/simulation/reset -H "Authorization: Bearer $TOKEN" | grep -q 403
+          # websocket upgrade through nginx
+          curl -sk --max-time 5 -D /tmp/ws -o /dev/null -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
+            "https://localhost/api/v1/ws/monitoring?token=$TOKEN" || true
+          grep -q ' 101' /tmp/ws
+          # edge rate limit on auth (1 r/s burst 10) eventually answers 503/429
+          for i in $(seq 1 30); do curl -sk -o /dev/null -w '%{http_code}\n' -X POST https://localhost/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"a@b.cc","password":"x"}'; done | sort | uniq -c | tee /tmp/rl
+          grep -Eq ' (503|429)$' /tmp/rl
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f deploy/docker-compose.prod.yml logs --no-color | tail -200
+      - name: Tear down
+        if: always()
+        run: docker compose -f deploy/docker-compose.prod.yml down -v
 
   honesty-rails:
     runs-on: ubuntu-latest

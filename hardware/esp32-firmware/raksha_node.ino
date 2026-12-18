@@ -22,6 +22,7 @@
 #include <Wire.h>
 #include <BH1750.h>
 #include <time.h>
+#include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "raksha_protocol.h"
 
@@ -176,7 +177,16 @@ void setup() {
     Serial.println("WARN: BH1750 not detected — lux will be reported as null");
   }
   if (esp_reset_reason() == ESP_RST_TASK_WDT) watchdogResets++;
-  esp_task_wdt_init(10, true);               // 10 s task watchdog
+  // 10 s task watchdog. arduino-esp32 3.x (ESP-IDF 5) changed the API; both cores compile in CI.
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  esp_task_wdt_config_t wdt_cfg = {};
+  wdt_cfg.timeout_ms = 10000;
+  wdt_cfg.idle_core_mask = 0;
+  wdt_cfg.trigger_panic = true;
+  esp_task_wdt_reconfigure(&wdt_cfg);        // core already initialised the TWDT
+#else
+  esp_task_wdt_init(10, true);
+#endif
   esp_task_wdt_add(NULL);
   bootMs = millis();
   connectWifi();

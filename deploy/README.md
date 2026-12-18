@@ -15,13 +15,21 @@ config boots).
 | `SEED_DEMO_DATA=false` + bootstrap admin | no known-password demo accounts in production | `BOOTSTRAP_ADMIN_EMAIL/PASSWORD` |
 | Rate limiting enabled | abuse protection on auth + telemetry ingest | `RATE_LIMIT_*` |
 
+## Proof it boots
+CI job **"Build and boot the production stack"** builds both images on every PR, starts
+Postgres + Redis + backend + TLS edge with a self-signed certificate, and asserts: health through
+HTTPS, HSTS/CSP/XFO headers, HTTP→HTTPS redirect, dashboard served, demo accounts absent,
+bootstrap admin login, Alembic-owned schema, demo reset refused, WebSocket upgrade through nginx,
+edge rate limiting. Job **"Firmware compiles for ESP32 target"** compiles the sketch for
+`esp32:esp32:esp32` on arduino-esp32 2.0.17 and 3.1.1 and uploads the `.bin` as an artifact.
+
 ## Steps
 
 ```bash
 cp .env.example .env            # fill the variables above; generate SECRET_KEY: openssl rand -hex 32
 # TLS: put fullchain.pem + privkey.pem into deploy/certs/  (Let's Encrypt, or your internal CA)
-docker compose -f deploy/docker-compose.prod.yml up -d --build
-docker compose -f deploy/docker-compose.prod.yml logs -f backend   # "Bootstrap SYSTEM_ADMIN created" on first boot
+docker compose --env-file .env -f deploy/docker-compose.prod.yml up -d --build --wait
+docker compose --env-file .env -f deploy/docker-compose.prod.yml logs -f backend   # "Bootstrap SYSTEM_ADMIN created" on first boot
 ```
 
 Open `https://<host>/`, sign in with the bootstrap admin, **rotate its password**, create
