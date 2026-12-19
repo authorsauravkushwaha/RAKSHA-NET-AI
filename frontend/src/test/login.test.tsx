@@ -40,10 +40,17 @@ describe('Login page', () => {
   });
 
   it('navigates on successful login', async () => {
-    mockFetch.mockResolvedValueOnce(new Response(JSON.stringify({
-      access_token: 'tok', refresh_token: 'ref',
-      user: { id: 'u1', email: 'authority@raksha-net.demo', full_name: 'Test', role: 'AUTHORITY', phone: '', is_active: true, created_at: '', last_login: null },
-    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    mockFetch.mockImplementation(async (url: string) => {
+      // session restore probe (access token is memory-only) then the login call
+      if (String(url).endsWith('/auth/me')) {
+        return new Response(JSON.stringify({ detail: 'Not authenticated' }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({
+        access_token: 'tok', refresh_token_set: true,
+        user: { id: 'u1', email: 'authority@raksha-net.demo', full_name: 'Test', role: 'AUTHORITY', phone: '', is_active: true, created_at: '', last_login: null },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
     renderLogin();
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: /enter control centre/i }));
@@ -51,7 +58,11 @@ describe('Login page', () => {
   });
 
   it('shows API error message on bad credentials', async () => {
-    mockFetch.mockResolvedValueOnce(new Response(JSON.stringify({ detail: 'Invalid email or password' }), { status: 401, headers: { 'Content-Type': 'application/json' } }));
+    mockFetch.mockImplementation(async (url: string) => {
+      const detail = String(url).endsWith('/auth/me') ? 'Not authenticated' : 'Invalid email or password';
+      return new Response(JSON.stringify({ detail }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } });
+    });
     renderLogin();
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: /enter control centre/i }));

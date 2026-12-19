@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
+import secrets
 
 import json
 from datetime import datetime, timedelta, timezone
@@ -41,6 +44,47 @@ def create_sensor(body: SensorCreate, request: Request, db: Session = Depends(ge
     db.commit()
     db.refresh(s)
     return {"sensor": serialize.sensor(s)}
+
+
+@router.post("/sensors/{sensor_id}/device-credential", status_code=201)
+def provision_device_credential(sensor_id: str, request: Request, rotate: bool = False,
+                                db: Session = Depends(get_db),
+                                user=Depends(require_permission("sensors:write"))):
+    """Provision (or rotate) a per-device secret.
+
+    The secret is returned **once**; only its SHA-256 digest is stored, so a
+    database leak cannot be replayed against the telemetry endpoint. Once a
+    sensor has a credential, posts that name it must present
+    ``X-Device-Secret`` — this binds the payload to the physical device rather
+    than to a human operator's token alone (audit item 82).
+    """
+    s = db.query(Sensor).filter_by(id=sensor_id).first()
+    if not s:
+        raise HTTPException(404, "Sensor not found")
+    if s.device_secret_hash and not rotate:
+        raise HTTPException(409, "Sensor already has a device credential; pass ?rotate=true to replace it")
+    secret = secrets.token_urlsafe(32)
+    s.device_secret_hash = hashlib.sha256(secret.encode()).hexdigest()
+    write_audit(db, user.id, "sensors.device_credential", "sensor", s.id,
+                {"code": s.code, "rotated": bool(rotate)}, client_ip(request))
+    db.commit()
+    return {"sensor_code": s.code,
+            "device_secret": secret,
+            "note": "Store this on the device now — it is not retrievable again. "
+                    "Send it as the X-Device-Secret header with telemetry posts."}
+
+
+@router.delete("/sensors/{sensor_id}/device-credential")
+def revoke_device_credential(sensor_id: str, request: Request, db: Session = Depends(get_db),
+                             user=Depends(require_permission("sensors:write"))):
+    s = db.query(Sensor).filter_by(id=sensor_id).first()
+    if not s:
+        raise HTTPException(404, "Sensor not found")
+    s.device_secret_hash = None
+    write_audit(db, user.id, "sensors.device_credential_revoked", "sensor", s.id,
+                {"code": s.code}, client_ip(request))
+    db.commit()
+    return {"sensor_code": s.code, "revoked": True}
 
 
 @router.get("/sensors/{sensor_id}")
@@ -86,6 +130,13 @@ def ingest_telemetry(body: TelemetryIngest, request: Request, db: Session = Depe
     sensor = db.query(Sensor).filter_by(code=body.sensor_code).first() if body.sensor_code else None
     if body.sensor_code and not sensor:
         raise HTTPException(404, f"Sensor {body.sensor_code} is not registered")
+    if sensor is not None and sensor.device_secret_hash:
+        presented = request.headers.get("x-device-secret", "")
+        digest = hashlib.sha256(presented.encode()).hexdigest() if presented else ""
+        if not presented or not hmac.compare_digest(digest, sensor.device_secret_hash):
+            raise HTTPException(403, "Device credential missing or invalid for this sensor_code. "
+                                     "Send X-Device-Secret (provisioned via "
+                                     "/sensors/{id}/device-credential).")
     segment_id = body.road_segment_id
     if body.road_segment_code:
         seg = db.query(RoadSegment).filter_by(code=body.road_segment_code).first()

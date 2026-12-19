@@ -45,7 +45,11 @@ def risk_assessment(r) -> dict:
     return {"id": r.id, "road_segment_id": r.road_segment_id, "risk_score": r.risk_score,
             "category": r.category, "factors": jload(r.factors, []),
             "advisory_speed_kmh": r.advisory_speed_kmh, "confidence": r.confidence,
-            "data_source": r.data_source, "created_at": ts(r.created_at)}
+            "data_source": r.data_source, "created_at": ts(r.created_at),
+            "raw_score": getattr(r, "raw_score", None),
+            "risk_probability": getattr(r, "risk_probability", None),
+            "probability_calibrated": getattr(r, "probability_calibrated", False),
+            "vehicle_class": getattr(r, "vehicle_class", "car")}
 
 def near_miss(n) -> dict:
     return {"id": n.id, "road_segment_id": n.road_segment_id, "event_type": n.event_type,
@@ -53,21 +57,35 @@ def near_miss(n) -> dict:
             "relative_speed_kmh": n.relative_speed_kmh, "ttc_seconds": n.ttc_seconds,
             "pet_seconds": n.pet_seconds, "severity": n.severity, "confidence": n.confidence,
             "sensor_source": n.sensor_source, "verification_status": n.verification_status,
+            "device_id": getattr(n, "device_id", None), "dedup_key": getattr(n, "dedup_key", None),
+            "observed_at": ts(getattr(n, "observed_at", None)),
             "created_at": ts(n.created_at)}
 
 def hotspot(h) -> dict:
     return {"id": h.id, "road_segment_id": h.road_segment_id, "lat": h.lat, "lng": h.lng,
             "near_miss_count": h.near_miss_count, "severity_weight": h.severity_weight,
             "dominant_event_type": h.dominant_event_type, "last_event_at": ts(h.last_event_at),
-            "recommendation": h.recommendation}
+            "recommendation": h.recommendation,
+            "cell_key": getattr(h, "cell_key", None),
+            "window_days": getattr(h, "window_days", None),
+            "window_start": ts(getattr(h, "window_start", None)),
+            "event_type_counts": jload(getattr(h, "event_type_counts", None), {}),
+            "exposure_passes": getattr(h, "exposure_passes", 0) or 0,
+            "exposure_normalised": bool(getattr(h, "exposure_passes", 0)),
+            "verified_only": True}
 
 def evidence(e) -> dict:
     return {"id": e.id, "signal_type": e.signal_type, "payload": jload(e.payload, {}),
-            "confidence": e.confidence, "source": e.source, "created_at": ts(e.created_at)}
+            "confidence": e.confidence, "source": e.source, "created_at": ts(e.created_at),
+            "device_id": getattr(e, "device_id", None),
+            "signature_valid": getattr(e, "signature_valid", None),
+            "observed_at": ts(getattr(e, "observed_at", None))}
 
 def incident(i) -> dict:
     return {"id": i.id, "road_segment_id": i.road_segment_id, "lat": i.lat, "lng": i.lng,
             "state": i.state, "severity": i.severity, "vehicles_involved": i.vehicles_involved,
+            "estimated_victims": getattr(i, "estimated_victims", None),
+            "severity_basis": jload(getattr(i, "severity_basis", None), {}),
             "possible_blockage": i.possible_blockage, "detection_confidence": i.detection_confidence,
             "source": i.source, "description": i.description, "rejected_reason": i.rejected_reason,
             "created_at": ts(i.created_at), "updated_at": ts(i.updated_at),
@@ -78,13 +96,18 @@ def ambulance(a) -> dict:
     return {"id": a.id, "code": a.code, "vehicle_type": a.vehicle_type, "lat": a.lat, "lng": a.lng,
             "availability": a.availability, "capabilities": jload(a.capabilities, []),
             "is_simulated": a.is_simulated, "last_location_update": ts(a.last_location_update),
-            "assigned_incident_id": a.assigned_incident_id, "response_status": a.response_status}
+            "assigned_incident_id": getattr(a, "assigned_incident_id", None),
+            "response_status": getattr(a, "response_status", "idle")}
 
 def hospital(h) -> dict:
     return {"id": h.id, "name": h.name, "lat": h.lat, "lng": h.lng, "address": h.address,
             "ed_available": h.ed_available, "trauma_capability": h.trauma_capability,
             "contact": h.contact, "is_simulated": h.is_simulated,
             "last_availability_update": ts(h.last_availability_update),
+            "ed_beds_available": getattr(h, "ed_beds_available", None),
+            "ed_capacity": getattr(h, "ed_capacity", None),
+            "diversion": getattr(h, "diversion", False),
+            "availability_source": getattr(h, "availability_source", "demo_seed"),
             "capabilities": [c.capability for c in getattr(h, "capabilities", []) if c.available]}
 
 def assignment(a) -> dict:

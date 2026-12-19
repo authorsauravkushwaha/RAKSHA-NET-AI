@@ -59,8 +59,26 @@ def test_full_emergency_workflow(client, authority_token, dispatcher_token):
         "severity": "high", "confidence": 0.7, "sensor_source": "simulated"})
     assert r.status_code == 201
     nm_id = r.json()["near_miss"]["id"]
+    # Unverified events must NOT move the hotspot (audit item 38)
+    heatmap_before = client.get("/api/v1/near-misses/heatmap", headers=A).json()["hotspots"]
+    assert not any(h["road_segment_id"] == seg["id"] and h["near_miss_count"] > 0
+                   for h in heatmap_before)
+    # Verification is what feeds hotspot statistics
+    r = client.post(f"/api/v1/near-misses/{nm_id}/verify?exposure_passes=1200", headers=A)
+    assert r.status_code == 200
     heatmap = client.get("/api/v1/near-misses/heatmap", headers=A).json()["hotspots"]
-    assert any(h["road_segment_id"] == seg["id"] for h in heatmap)
+    hotspot = next(h for h in heatmap if h["road_segment_id"] == seg["id"])
+    assert hotspot["near_miss_count"] == 1
+    assert hotspot["exposure_passes"] == 1200
+    assert hotspot["exposure_normalised"] is True
+    # Duplicate submissions inside the window are de-duplicated
+    r = client.post("/api/v1/near-misses", headers=A, json={
+        "road_segment_id": seg["id"], "event_type": "ttc",
+        "lat": seg["start_lat"], "lng": seg["start_lng"],
+        "vehicle_a": "TEST-A", "vehicle_b": "TEST-B",
+        "relative_speed_kmh": 55, "ttc_seconds": 1.4,
+        "severity": "high", "confidence": 0.7, "sensor_source": "simulated"})
+    assert r.json()["duplicate"] is True
 
     # 5. Near-miss TTC compute endpoint refuses unreliable data honestly
     r = client.post("/api/v1/near-misses/compute", headers=A,

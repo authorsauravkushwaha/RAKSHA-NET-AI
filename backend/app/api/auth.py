@@ -3,7 +3,7 @@ from __future__ import annotations
 import secrets
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import bearer, client_ip, get_current_user, rate_limit
@@ -21,7 +21,25 @@ from app.services.audit import write_audit
 router = APIRouter(prefix="/auth", tags=["auth"], dependencies=[Depends(rate_limit)])
 
 
-def _issue_token_pair(user: User) -> dict:
+REFRESH_COOKIE = "raksha_refresh"
+
+
+def _set_refresh_cookie(response: Response, token: str) -> None:
+    """Refresh tokens live in an httpOnly cookie so XSS cannot read them.
+
+    The access token is returned in the body and kept in memory by the SPA; it is
+    never written to localStorage. Scoped to the auth path so it is not sent to
+    ordinary API routes.
+    """
+    settings = get_settings()
+    response.set_cookie(
+        key=REFRESH_COOKIE, value=token,
+        max_age=settings.refresh_token_days * 86400,
+        httponly=True, secure=settings.is_production, samesite="strict",
+        path="/api/v1/auth")
+
+
+def _issue_token_pair(user: User, response: Response | None = None) -> dict:
     role = user.role.name if user.role else "DRIVER"
     access = create_access_token(user.id, {"role": role, "email": user.email})
     refresh = create_refresh_token(user.id)
@@ -29,7 +47,11 @@ def _issue_token_pair(user: User) -> dict:
     refresh_payload = decode_token(refresh, "refresh") or {}
     session_service.register_session(user.id, refresh_payload.get("jti", ""),
                                      settings.refresh_token_days * 86400)
-    return {"access_token": access, "refresh_token": refresh,
+    if response is not None:
+        _set_refresh_cookie(response, refresh)
+    return {"access_token": access,
+            "refresh_token_set": True,
+            "refresh_transport": "httpOnly cookie (not readable by JavaScript)",
             "token_type": "bearer", "user": serialize.user(user)}
 
 
@@ -43,7 +65,8 @@ def otp_request(body: OtpRequestBody):
 
 
 @router.post("/otp/verify")
-def otp_verify(body: OtpVerifyBody, request: Request, db: Session = Depends(get_db)):
+def otp_verify(body: OtpVerifyBody, request: Request, response: Response,
+               db: Session = Depends(get_db)):
     try:
         otp_service.verify_otp(body.target, body.code, body.purpose)
     except otp_service.OTPError as exc:
@@ -66,7 +89,7 @@ def otp_verify(body: OtpVerifyBody, request: Request, db: Session = Depends(get_
     user.last_login = datetime.now(timezone.utc)
     write_audit(db, user.id, "auth.otp_login", "user", user.id, {}, client_ip(request))
     db.commit()
-    return _issue_token_pair(user)
+    return _issue_token_pair(user, response)
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
@@ -87,7 +110,8 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
 
 
 @router.post("/login")
-def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
+def login(body: LoginRequest, request: Request, response: Response,
+          db: Session = Depends(get_db)):
     user = db.query(User).filter_by(email=body.email.lower()).first()
     if not user or not verify_password(body.password, user.hashed_password):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
@@ -96,12 +120,17 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     user.last_login = datetime.now(timezone.utc)
     write_audit(db, user.id, "auth.login", "user", user.id, {}, client_ip(request))
     db.commit()
-    return _issue_token_pair(user)
+    return _issue_token_pair(user, response)
 
 
 @router.post("/refresh")
-def refresh(body: RefreshRequest, db: Session = Depends(get_db)):
-    payload = decode_token(body.refresh_token, "refresh")
+def refresh(request: Request, response: Response,
+            body: RefreshRequest | None = None, db: Session = Depends(get_db)):
+    # Cookie first (browser); explicit body token kept for non-browser clients.
+    presented = (body.refresh_token if body else "") or request.cookies.get(REFRESH_COOKIE, "")
+    if not presented:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "No refresh token presented")
+    payload = decode_token(presented, "refresh")
     if not payload:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired refresh token")
     user = db.query(User).filter_by(id=payload.get("sub")).first()
@@ -118,21 +147,25 @@ def refresh(body: RefreshRequest, db: Session = Depends(get_db)):
     new_payload = decode_token(new_refresh, "refresh") or {}
     settings = get_settings()
     session_service.register_session(user.id, new_payload.get("jti", ""), settings.refresh_token_days * 86400)
-    return {"access_token": access, "refresh_token": new_refresh, "token_type": "bearer"}
+    _set_refresh_cookie(response, new_refresh)
+    return {"access_token": access, "refresh_token_set": True,
+            "refresh_transport": "httpOnly cookie", "token_type": "bearer"}
 
 
 @router.post("/logout")
-def logout(request: Request, creds=Depends(bearer),
+def logout(request: Request, response: Response, creds=Depends(bearer),
            user=Depends(get_current_user), db: Session = Depends(get_db)):
     access_payload = decode_token(creds.credentials, "access") if creds else {}
     session_service.revoke_access((access_payload or {}).get("jti"), (access_payload or {}).get("exp"))
-    refresh_token = request.headers.get("x-refresh-token")  # optional explicit refresh to revoke
+    # Revoke the cookie-held refresh token, then clear the cookie.
+    refresh_token = request.cookies.get(REFRESH_COOKIE) or request.headers.get("x-refresh-token")
     if refresh_token:
         rp = decode_token(refresh_token, "refresh")
         if rp:
             session_service.revoke_refresh(user.id, rp.get("jti"))
     write_audit(db, user.id, "auth.logout", "user", user.id, {}, client_ip(request))
     db.commit()
+    response.delete_cookie(REFRESH_COOKIE, path="/api/v1/auth")
     return {"message": "Logged out. Session revoked server-side."}
 
 

@@ -22,23 +22,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let mounted = true;
     const onUnauthorized = () => setUser(null);
     window.addEventListener('raksha:unauthorized', onUnauthorized);
-    if (tokenStore.get()) {
-      api<{ user: User }>('/auth/me')
-        .then((res) => { if (mounted) setUser(res.user); })
-        .catch(() => { tokenStore.clear(); })
-        .finally(() => { if (mounted) setLoading(false); });
-    } else {
-      setLoading(false);
-    }
+    // Session restoration: the access token is in memory only, so ask the server.
+    // `api` transparently refreshes once from the httpOnly cookie on a 401.
+    api<{ user: User }>('/auth/me')
+      .then((res) => { if (mounted) setUser(res.user); })
+      .catch(() => { tokenStore.clear(); })
+      .finally(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; window.removeEventListener('raksha:unauthorized', onUnauthorized); };
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
-    const res = await api<{ access_token: string; refresh_token: string; user: User }>('/auth/login', {
+    const res = await api<{ access_token: string; user: User }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
-    tokenStore.set(res.access_token, res.refresh_token);
+    tokenStore.set(res.access_token);
     setUser(res.user);
     return res.user;
   }, []);
@@ -51,11 +49,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const otpLogin = useCallback(async (target: string, code: string) => {
-    const res = await api<{ access_token: string; refresh_token: string; user: User }>('/auth/otp/verify', {
+    const res = await api<{ access_token: string; user: User }>('/auth/otp/verify', {
       method: 'POST',
       body: JSON.stringify({ target, code }),
     });
-    tokenStore.set(res.access_token, res.refresh_token);
+    tokenStore.set(res.access_token);
     setUser(res.user);
     return res.user;
   }, []);

@@ -53,7 +53,8 @@ def system_health(db: Session = Depends(get_db), user=Depends(require_permission
                    "details": {"detail": db_detail}},
                   {"component": "sensor-fleet", "status": "healthy" if sensors_online == sensors_total else ("degraded" if sensors_online else "down"),
                    "details": {"online": sensors_online, "total": sensors_total, "simulated": True}},
-                  {"component": "risk-engine", "status": "healthy", "details": {"version": "riskcast-baseline-1.0"}},
+                  {"component": "risk-engine", "status": "healthy",
+                   "details": {"version": "riskcast-baseline-2.0", "model": "rule-based, explainable"}},
                   {"component": "websocket", "status": "healthy", "details": {"path": "/api/v1/ws/monitoring"}},
                   {"component": "routing", "status": "healthy",
                    "details": {"provider": "osrm" if get_settings().osrm_url else "fallback-haversine (simulated estimates)"}}]
@@ -61,6 +62,8 @@ def system_health(db: Session = Depends(get_db), user=Depends(require_permission
             "stored_probes": [serialize.health(r) for r in rows],
             "recent_activity": {
                 "telemetry_events": db.query(func.count(TelemetryEvent.id)).scalar() or 0,
+                "real_telemetry_events": db.query(func.count(TelemetryEvent.id))
+                    .filter(TelemetryEvent.raw_source == "real").scalar() or 0,
                 "near_miss_events": db.query(func.count(NearMissEvent.id)).scalar() or 0,
                 "incidents": db.query(func.count(CrashIncident.id)).scalar() or 0,
                 "alerts": db.query(func.count(Alert.id)).scalar() or 0,
@@ -91,6 +94,13 @@ def audit_logs(limit: int = 100, entity: str | None = None, db: Session = Depend
         q = q.filter_by(entity=entity)
     rows = q.order_by(AuditLog.created_at.desc()).limit(min(limit, 500)).all()
     return {"logs": [serialize.audit_log(r) for r in rows]}
+
+
+@router.get("/audit/verify")
+def audit_verify(db: Session = Depends(get_db), user=Depends(require_permission("audit:read"))):
+    """Recompute the audit hash chain and report the first broken link."""
+    from app.services.audit import verify_chain
+    return verify_chain(db)
 
 
 @router.get("/settings/profile")

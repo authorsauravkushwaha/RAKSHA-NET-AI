@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import require_permission
 from app.core.database import get_db
-from app.models import (Ambulance, CrashIncident, EmergencyAssignment, NearMissEvent,
-                        RiskAssessment, RoadSegment, Alert, TelemetryEvent)
+from app.models import (Ambulance, CrashIncident, EmergencyAssignment, IncidentEvidence,
+                        NearMissEvent, RiskAssessment, RoadSegment, Alert, TelemetryEvent)
 from app.services.cache import cache_get, cache_set
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
@@ -60,17 +60,16 @@ def overview(days: int = 30, db: Session = Depends(get_db),
         return cached
     since = _days_ago(days)
     segments = db.query(RoadSegment).count()
-    # latest assessment per segment
-    seg_rows = db.query(RoadSegment.id).all()
-    high_risk = critical = 0
-    for (seg_id,) in seg_rows:
-        latest = (db.query(RiskAssessment).filter_by(road_segment_id=seg_id)
-                  .order_by(RiskAssessment.created_at.desc()).first())
-        if latest:
-            if latest.risk_score >= 76:
-                critical += 1
-            elif latest.risk_score >= 51:
-                high_risk += 1
+    # Latest assessment per segment in ONE query (greatest-n-per-group), not N+1.
+    latest_q = (db.query(RiskAssessment.road_segment_id,
+                         func.max(RiskAssessment.created_at).label("last_at"))
+                .group_by(RiskAssessment.road_segment_id).subquery())
+    latest_rows = (db.query(RiskAssessment.risk_score)
+                   .join(latest_q, (RiskAssessment.road_segment_id == latest_q.c.road_segment_id)
+                         & (RiskAssessment.created_at == latest_q.c.last_at))
+                   .all())
+    high_risk = sum(1 for (score,) in latest_rows if 51 <= score < 76)
+    critical = sum(1 for (score,) in latest_rows if score >= 76)
     speed_events = (db.query(func.count(RiskAssessment.id))
                     .filter(RiskAssessment.created_at >= since, RiskAssessment.risk_score >= 51).scalar() or 0)
     near_misses = db.query(func.count(NearMissEvent.id)).filter(NearMissEvent.created_at >= since).scalar() or 0
@@ -182,4 +181,50 @@ def response_performance(days: int = 90, db: Session = Depends(get_db),
         "false_alarm_rate": round(false_alarms / total_incidents, 3) if total_incidents else None,
         "measurement_note": "Latency figures are computed from stored timestamps. In the demo these derive from "
                             "simulated scenarios; they demonstrate the measurement pipeline, not real-world response times.",
+    }
+
+
+@router.get("/detection-quality")
+def detection_quality(days: int = 30, db: Session = Depends(get_db),
+                      user=Depends(require_permission("analytics:read"))):
+    """Verification/evidence quality indicators (NOT measured false-alarm rates).
+
+    The numbers here are *operational* proxies from this deployment's own
+    decisions: how often humans rejected incidents, how much evidence was
+    device-signed, and how many independent sources backed a verification. They
+    cannot substitute for a field trial that measures false positives and false
+    negatives against a ground-truth crash registry (audit item 55).
+    """
+    since = _days_ago(days)
+    incidents = (db.query(CrashIncident.state, func.count(CrashIncident.id))
+                 .filter(CrashIncident.created_at >= since).group_by(CrashIncident.state).all())
+    states = {state: int(n) for state, n in incidents}
+    closed = states.get("FALSE_ALARM", 0) + states.get("RESOLVED", 0)
+    rejected_ratio = (states.get("FALSE_ALARM", 0) / closed) if closed else None
+
+    nm_rows = (db.query(NearMissEvent.verification_status, func.count(NearMissEvent.id))
+               .filter(NearMissEvent.created_at >= since)
+               .group_by(NearMissEvent.verification_status).all())
+    nm = {status: int(n) for status, n in nm_rows}
+    nm_total = sum(nm.values())
+
+    ev_rows = (db.query(IncidentEvidence.signature_valid, func.count(IncidentEvidence.id))
+               .filter(IncidentEvidence.created_at >= since)
+               .group_by(IncidentEvidence.signature_valid).all())
+    ev = {("signed_ok" if k is True else "signed_invalid" if k is False else "unsigned"): int(n)
+          for k, n in ev_rows}
+    ev_total = sum(ev.values())
+
+    return {
+        "window_days": days,
+        "incidents": {"by_state": states, "closed": closed,
+                      "rejected_false_alarm_ratio": (round(rejected_ratio, 3)
+                                                     if rejected_ratio is not None else None)},
+        "near_misses": {"by_verification_status": nm, "total": nm_total,
+                        "verified_ratio": round(nm.get("verified", 0) / nm_total, 3) if nm_total else None},
+        "evidence_provenance": {"by_signature_status": ev, "total": ev_total,
+                                "signed_ratio": round((ev.get("signed_ok", 0) / ev_total), 3) if ev_total else None},
+        "caveat": ("These are process indicators from this deployment only. Real false-positive and "
+                   "false-negative rates require an independently labelled crash registry and a "
+                   "controlled field trial; no such measurement exists here."),
     }

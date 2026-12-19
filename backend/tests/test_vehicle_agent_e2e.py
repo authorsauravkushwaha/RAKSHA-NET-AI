@@ -9,11 +9,14 @@ agent streams `simulated`/`estimated` telemetry.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 import pytest
 
-REPO = "/home/user/RAKSHA-NET-AI"
-sys.path.insert(0, f"{REPO}/vehicle/sdk/python")
+# Resolve the repository from the test file itself — never hardcode an absolute
+# path (this is what broke CI: ModuleNotFoundError: No module named 'vehicle_sdk').
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "vehicle" / "sdk" / "python"))
 from vehicle_sdk import SimulatedSource, VehicleAgent, VehicleConfig  # noqa: E402
 from vehicle_sdk.transport import Transport  # noqa: E402
 

@@ -5,17 +5,31 @@ function jsonResponse(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-describe('session refresh', () => {
-  beforeEach(() => { localStorage.clear(); tokenStore.set('old-access', 'refresh-1'); });
+describe('session refresh (httpOnly cookie flow)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    tokenStore.set('old-access');
+  });
   afterEach(() => { vi.restoreAllMocks(); });
 
-  it('stores the rotated refresh token and retries once', async () => {
+  it('keeps the access token out of localStorage', () => {
+    tokenStore.set('abc');
+    expect(tokenStore.get()).toBe('abc');
+    expect(localStorage.getItem('raksha_token')).toBeNull();
+    expect(localStorage.getItem('raksha_refresh')).toBeNull();
+    tokenStore.clear();
+    expect(tokenStore.get()).toBeNull();
+  });
+
+  it('refreshes with the httpOnly cookie and retries once', async () => {
     const calls: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       calls.push(url);
       if (url.endsWith('/auth/refresh')) {
-        expect(JSON.parse(String(init?.body)).refresh_token).toBe('refresh-1');
-        return jsonResponse(200, { access_token: 'new-access', refresh_token: 'refresh-2' });
+        // The browser sends the cookie; no token is readable from JS.
+        expect(init?.credentials).toBe('include');
+        expect(init?.body).toBeUndefined();
+        return jsonResponse(200, { access_token: 'new-access', refresh_token_set: true });
       }
       const auth = (init?.headers as Record<string, string>).Authorization;
       return auth === 'Bearer new-access' ? jsonResponse(200, { ok: true }) : jsonResponse(401, { detail: 'expired' });
@@ -23,7 +37,6 @@ describe('session refresh', () => {
     const out = await api<{ ok: boolean }>('/roads');
     expect(out.ok).toBe(true);
     expect(tokenStore.get()).toBe('new-access');
-    expect(tokenStore.getRefresh()).toBe('refresh-2');
     expect(calls.filter((c) => c.endsWith('/auth/refresh'))).toHaveLength(1);
   });
 
@@ -33,7 +46,7 @@ describe('session refresh', () => {
       if (url.endsWith('/auth/refresh')) {
         refreshes++;
         await new Promise((r) => setTimeout(r, 10));
-        return jsonResponse(200, { access_token: 'new-access', refresh_token: 'refresh-2' });
+        return jsonResponse(200, { access_token: 'new-access' });
       }
       const auth = (init?.headers as Record<string, string>).Authorization;
       return auth === 'Bearer new-access' ? jsonResponse(200, { n: 1 }) : jsonResponse(401, { detail: 'expired' });
