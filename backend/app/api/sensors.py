@@ -6,6 +6,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import client_ip, require_permission
@@ -52,6 +53,31 @@ def get_sensor(sensor_id: str, db: Session = Depends(get_db), user=Depends(requi
     return {"sensor": serialize.sensor(s),
             "heartbeats": [{"id": h.id, "status": h.status, "metrics": serialize.jload(h.metrics, {}),
                             "created_at": serialize.ts(h.created_at)} for h in heartbeats]}
+
+
+class HeartbeatIn(BaseModel):
+    status: str = "online"                       # online | degraded | offline
+    metrics: dict = Field(default_factory=dict)  # free-form: queued, failed_publish, raw_source_default, ...
+
+
+@router.post("/sensors/heartbeat", status_code=202)
+def sensor_heartbeat(body: HeartbeatIn, request: Request, db: Session = Depends(get_db),
+                     user=Depends(require_permission("sensors:write"))):
+    """In-vehicle agent (and any edge node) liveness report.
+
+    The agent identifies itself by `sensor_code` in the metrics envelope so a fleet
+    of cars can report without per-device auth ceremony; the device token already
+    authenticates the request. Missing/invalid sensor_code is a soft 422.
+    """
+    sensor_code = (body.metrics or {}).get("sensor_code") or (body.metrics or {}).get("node_id")
+    s = db.query(Sensor).filter_by(code=sensor_code).first() if sensor_code else None
+    if not s:
+        raise HTTPException(422, {"detail": "heartbeat needs metrics.sensor_code of a registered sensor"})
+    s.status = body.status if body.status in ("online", "degraded", "offline") else "online"
+    s.last_heartbeat = datetime.now(timezone.utc)
+    db.add(SensorHeartbeat(sensor_id=s.id, status=s.status, metrics=json.dumps(body.metrics or {}, default=str)))
+    db.commit()
+    return {"status": s.status, "sensor_code": s.code, "received_at": serialize.ts(s.last_heartbeat)}
 
 
 @router.post("/telemetry", status_code=201)

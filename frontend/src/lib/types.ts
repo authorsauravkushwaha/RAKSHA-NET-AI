@@ -68,7 +68,8 @@ export interface EmergencyAssignment {
 export interface SensorT {
   id: string; code: string; name: string; sensor_type: string; road_segment_id: string | null;
   lat: number; lng: number; status: 'online' | 'degraded' | 'offline';
-  firmware: string; is_simulated: boolean; last_heartbeat: string | null;
+  firmware: string;            // SDK/agent build version for onboard (vehicle) units
+  is_simulated: boolean; last_heartbeat: string | null;
 }
 
 export interface Alert {

@@ -17,7 +17,7 @@
 9:00 — **Emergency Console**: switch to dispatcher full-screen; show verify/false-alarm buttons and audit capture.
 10:30 — **False alarm path**: run `false_alarm`; click "Reject — false alarm"; show audit log entry; terminal state.
 12:00 — **Driver app**: log in as driver; show consent toggles + SOS button (do not press-and-hold; describe).
-13:00 — **Hardware story** (30 s): flash-ready ESP32 firmware + gateway; "reference design, not field-tested; the demo is 100% simulation."
+13:00 — **In-vehicle software story** (30 s): RAKSHA-NET now runs as software on a car's onboard compute — the `vehicle/` SDK (Python/C/TypeScript) reads GPS/IMU + OBD-II/CAN and streams privacy-safe telemetry to the backend via `POST /api/v1/telemetry`; enrollment is `scripts/vehicle/provision_vehicle.sh` (no flashing). "Reference SDK + contract, not field-tested; the demo fleet is 100% simulated."
 13:45 — **Honesty close**: what we do NOT do (no auto-dial, no enforcement, no fake metrics), what we need next (pilot, IRB, calibrated sensors).
 15:00 — Q&A.
 

@@ -25,8 +25,8 @@ export default function Sensors() {
 
   return (
     <div>
-      <PageHeader title="Sensor & Gateway Management"
-        description="Roadside fleet registry, heartbeats and failed-message visibility. Demo fleet is entirely simulated; is_simulated flags are preserved end-to-end — never relabeled as real."
+      <PageHeader title="Sensors, Gateways & In-Vehicle Units"
+        description="Fleet registry, heartbeats and failed-message visibility. Sources include roadside sensors, gateways, and in-vehicle software units (cars run the RAKSHA-NET onboard agent as a sensor_type=vehicle edge node). Demo fleet is entirely simulated; is_simulated flags are preserved end-to-end — never relabeled as real."
         right={<SimulatedTag note={`${data?.simulated_count ?? 0}/${sensors.length} simulated`} />} />
       <ErrorBanner error={error} onRetry={refresh} />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -47,7 +47,7 @@ export default function Sensors() {
                 { key: 'name', header: 'Name', render: (s) => <span className="text-[10px] text-inkdim">{s.name}</span> },
                 { key: 'status', header: 'Status', render: (s) => <Badge className={s.status === 'online' ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : s.status === 'degraded' ? 'border-amber-400/40 bg-amber-400/10 text-amber-300' : 'border-red-500/40 bg-red-500/10 text-red-300'}>{s.status}</Badge> },
                 { key: 'hb', header: 'Heartbeat', render: (s) => timeAgo(s.last_heartbeat) },
-                { key: 'fw', header: 'FW', render: (s) => <span className="font-mono text-[9px]">{s.firmware}</span> },
+                { key: 'fw', header: 'SDK', render: (s) => <span className="font-mono text-[9px]">{s.firmware}</span> },
               ]} />
           )}
         </Panel>
@@ -62,7 +62,7 @@ export default function Sensors() {
             ))}
             <label className="block text-[9px] font-bold uppercase tracking-widest text-inkdim">Type
               <select value={form.sensor_type} onChange={(e) => setForm({ ...form, sensor_type: e.target.value })} className="mt-1 block w-full rounded-md border border-edge bg-panel2 px-2 py-1.5 text-xs normal-case outline-none">
-                {['camera', 'radar', 'environment', 'gps', 'gateway'].map((t) => <option key={t}>{t}</option>)}
+                {['camera', 'radar', 'environment', 'gps', 'gateway', 'vehicle'].map((t) => <option key={t}>{t}</option>)}
               </select>
             </label>
             <div className="grid grid-cols-2 gap-2">
@@ -75,7 +75,7 @@ export default function Sensors() {
             {formError && <p role="alert" className="rounded-md border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-[10px] text-red-300">{formError}</p>}
             <button disabled={busy || !form.code || !form.name} onClick={submit}
               className="w-full rounded-md border border-cyan-400/40 bg-cyan-400/10 py-2 text-[10px] font-bold uppercase tracking-widest text-cyan-300 hover:bg-cyan-400/20 disabled:opacity-50">{busy ? 'Registering…' : '+ Register simulated sensor'}</button>
-            <p className="text-[9px] leading-snug text-inkdim">Registered sensors carry <code>is_simulated=true</code>. Physical hardware arrives via the ESP32/Raspberry Pi gateway package in <code>hardware/</code>.</p>
+            <p className="text-[9px] leading-snug text-inkdim">Registered sensors carry <code>is_simulated=true</code>. A car becomes a source by enrolling its onboard compute as a <code>vehicle</code> sensor via <code>scripts/vehicle/provision_vehicle.sh</code> (software enrollment — no flashing).</p>
           </div>
         </Panel>
       </div>

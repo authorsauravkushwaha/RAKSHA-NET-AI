@@ -201,9 +201,9 @@ footer .honesty{border:1px solid rgba(245,199,106,.35);background:rgba(245,199,1
         <!-- advisory display -->
         <rect x="98" y="206" width="122" height="20" rx="4" fill="#031b12" stroke="#10b981" stroke-width="1.4"/>
         <text x="159" y="220" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10.5" fill="#34d399">SLOW · 44 KM/H AHEAD</text>
-        <text x="18" y="285" font-family="ui-monospace,monospace" font-size="9" fill="#64748f">solar 2W · ESP32 · 24 GHz doppler · DHT22 · BH1750 · rain gauge · 4G/LoRa</text>
+        <text x="18" y="285" font-family="ui-monospace,monospace" font-size="9" fill="#64748f">in-vehicle SDK · OBD-II/CAN · GPS/IMU · 4G/5G  (or roadside sim)</text>
       </svg>
-      <div class="node-meta"><span><b>Autonomy</b> 5–7 days battery</span><span><b>Comms</b> QoS1 MQTT</span><span><b>Retain</b> raw ≤72 h</span></div>
+      <div class="node-meta"><span><b>Runs on</b> existing car compute</span><span><b>Comms</b> HTTPS / QoS1 MQTT</span><span><b>Retain</b> raw ≤72 h</span></div>
     </figure>
   </div>
 </div>
@@ -215,39 +215,38 @@ footer .honesty{border:1px solid rgba(245,199,106,.35);background:rgba(245,199,1
   <div class="container">
     <div class="section-head reveal">
       <span class="section-num">01</span>
-      <div><h2>Roadside <span style="color:var(--emerald-bright)">Solar Safety Node</span></h2>
-      <p class="section-sub">A pole-mounted, self-powered sensing post for unlit rural stretches — engineered for monsoon duty, weak connectivity and zero dependence on grid power. One node ≈ one sharp curve or one blind junction.</p></div>
+      <div><h2>Edge <span style="color:var(--emerald-bright)">in-vehicle software</span></h2>
+      <p class="section-sub">RAKSHA-NET is fully software. It installs on a car's existing onboard compute — head unit, telematics box, or fleet gateway — and streams privacy-safe telemetry to the backend. No firmware, no flashing, no roadside box to deploy (a simulated roadside fleet still demonstrates the system). See <code>vehicle/spec.md</code>.</p></div>
     </div>
 
     <div class="grid g-3" style="margin-bottom:1.1rem">
       <div class="card reveal" style="--d:0ms">
-        <h4><span class="ic">☀</span>Photovoltaic power</h4>
-        <p>2 W polycrystalline panel + 12 V 7 Ah sealed lead-acid (or 18650 Li-ion pack) with MPPT-class charge controller. Duty-cycled radar and sleep-first ESP32 firmware keep average draw &lt; 400 mW. Design autonomy: <b>5–7 days</b> with zero sun.</p>
-        <span class="chip em">Off-grid monsoon-rated</span>
+        <h4><span class="ic">🚗</span>Runs on existing car compute</h4>
+        <p>The agent (<code>vehicle/sdk/</code>) is portable: a header-only C builder for bare-metal MCUs, a Python build for Linux/AGL head units, and a TypeScript build for Node gateways. Enroll a unit with <code>scripts/vehicle/provision_vehicle.sh</code> — software identity only.</p>
+        <span class="chip em">No BOM · no flashing</span>
       </div>
       <div class="card reveal" style="--d:90ms">
-        <h4><span class="ic">📡</span>Sensor stack</h4>
-        <p>24 GHz Doppler presence radar · DHT22 temp/humidity · BH1750 lux · tipping-bucket rain gauge · (optional) fixed camera deriving <b>metadata only</b> — never faces, never plates. Uncalibrated radar/CV speed is labelled <b>estimated</b>, never "exact".</p>
-        <span class="chip em">Presence-grade, not enforcement-grade</span>
+        <h4><span class="ic">📡</span>Signal sources it reads</h4>
+        <p>OBD-II / CAN bus (speed, RPM, DTCs) · GPS + IMU (position, heading, accel) · V2X / radar for <code>near_miss</code> / <code>hazard</code>. Uncalibrated estimates are labelled <b>estimated</b>, never "exact". No plate, VIN, face or identity ever leaves the device.</p>
+        <span class="chip em">Presence/measure, not enforcement</span>
       </div>
       <div class="card reveal" style="--d:180ms">
-        <h4><span class="ic">🛡</span>Survivability &amp; honesty</h4>
-        <p>IP65 enclosure, surge-protected 12 V rail, watchdog + brownout reset with staged wake. Every payload carries <span class="mono">raw_source: real|simulated|estimated</span>. If a sensor drifts out of plausible range, the node reports <b>degraded</b> — never silent garbage.</p>
-        <span class="chip warn">Reference design — not field-tested</span>
+        <h4><span class="ic">🛡</span>Honesty &amp; provenance</h4>
+        <p>Every payload carries <span class="mono">raw_source: real|estimated|uploaded</span>. <code>real</code> needs <code>observed_at</code> + <code>meta.method</code> + <code>meta.calibration_ref</code> and is audited to the attesting user. If a signal drifts out of range, the agent reports <b>degraded</b> — never silent garbage.</p>
+        <span class="chip warn">Reference SDK — not field-tested</span>
       </div>
     </div>
 
     <table class="reveal" style="--d:120ms">
-      <caption>Bill of materials — single-curve pilot node (indicative, re-verify prices before procurement)</caption>
-      <thead><tr><th>Component</th><th>Spec</th><th>Qty</th><th>Est. cost</th></tr></thead>
+      <caption>Reference SDK &amp; contract — language-agnostic, portable to any onboard runtime</caption>
+      <thead><tr><th>Artifact</th><th>Role</th><th>Language</th><th>Status</th></tr></thead>
       <tbody>
-        <tr><td>ESP32 DevKit V1 (or industrial ESP32)</td><td>Dual-core 240 MHz · Wi-Fi/BT · MQTT-capable</td><td>1</td><td>₹350–900</td></tr>
-        <tr><td>Raspberry Pi 4 (gateway variant only)</td><td>4 GB · gateway for 4–8 nodes · SQLite WAL ring buffer</td><td>0–1</td><td>₹5,500–7,000</td></tr>
-        <tr><td>24 GHz Doppler module (presence)</td><td>HW-MS03 class · digital gate output</td><td>1</td><td>₹250–600</td></tr>
-        <tr><td>DHT22 + BH1750 + rain gauge</td><td>Climate + illumination + rainfall</td><td>1 set</td><td>₹700–1,400</td></tr>
-        <tr><td>2 W solar panel + 12 V 7 Ah battery + controller</td><td>Dusk-activated advisory lighting</td><td>1</td><td>₹2,500–4,000</td></tr>
-        <tr><td>IP65 pole enclosure, clamps, cabling, fuse</td><td>1.5 m above carriageway, frangible mount</td><td>1</td><td>₹1,500–3,000</td></tr>
-        <tr><td><b>Total per node (no Pi)</b></td><td>Gateway shared per 4–8 nodes</td><td>—</td><td class="em">₹9,000–15,000</td></tr>
+        <tr><td><code>vehicle/spec/vehicle-telemetry.schema.json</code></td><td>Edge-event contract (one observation from one vehicle)</td><td>JSON-Schema</td><td>authoritative</td></tr>
+        <tr><td><code>vehicle/sdk/python/</code></td><td>Reference agent (GPS/IMU + OBD-CAN, offline queue)</td><td>Python 3.11</td><td>9/9 pytest</td></tr>
+        <tr><td><code>vehicle/sdk/c/vehicle_protocol.h</code></td><td>Header-only builder (ASan/UBSan clean)</td><td>C / C++</td><td>validated</td></tr>
+        <tr><td><code>vehicle/sdk/typescript/</code></td><td>Node gateway build (tsc clean)</td><td>TypeScript</td><td>validated</td></tr>
+        <tr><td><code>vehicle/conformance/check.py</code></td><td>Stdlib conformance checker (validates any language)</td><td>Python</td><td>8/8 cross-lang</td></tr>
+        <tr><td><code>scripts/vehicle/provision_vehicle.sh</code></td><td>Software enrollment + local self-check</td><td>bash</td><td>no flashing</td></tr>
       </tbody>
     </table>
   </div>
@@ -351,9 +350,9 @@ footer .honesty{border:1px solid rgba(245,199,106,.35);background:rgba(245,199,1
     </div>
 
     <div class="grid g-3" style="margin-bottom:1.2rem">
-      <div class="card reveal" style="--d:0ms"><h4><span class="chip em">Phase 0 · 6 wks</span></h4><p><b>Bench &amp; back-office.</b> Firmware flashed, gateway soak (72 h replay), simulator regression green, dashboards demo-ready, authority MOU drafted, ethics/DPIA sign-off. <b>Gate:</b> zero Critical defects; audit-log drill passes.</p></div>
-      <div class="card reveal" style="--d:100ms"><h4><span class="chip em">Phase 1 · 8 wks</span></h4><p><b>Shadow mode, 1 curve, 1 crossroad.</b> Nodes log; boards off or hidden; advisory computed silently. Compare model advisories vs. observed speeds and police-reported crashes. <b>Gate:</b> model precision ≥ 0.8 vs. corroborated events; false-alarm ≤ 20%.</p></div>
-      <div class="card reveal" style="--d:200ms"><h4><span class="chip em">Phase 2 · 12 wks</span></h4><p><b>Advisory-on, assisted dispatch.</b> Boards live; dispatcher console in shadow-then-assisted mode for verified crashes; monthly audit review. <b>Gate:</b> measurable variance reduction; no over-reliance incidents; DPDP audit clean.</p></div>
+      <div class="card reveal" style="--d:0ms"><h4><span class="chip em">Phase 0 · 6 wks</span></h4><p><b>Bench &amp; back-office.</b> In-vehicle SDK built &amp; cross-language conformance green, agent soak (72 h replay), simulator regression green, dashboards demo-ready, authority MOU drafted, ethics/DPIA sign-off. <b>Gate:</b> zero Critical defects; audit-log drill passes.</p></div>
+      <div class="card reveal" style="--d:100ms"><h4><span class="chip em">Phase 1 · 8 wks</span></h4><p><b>Shadow mode, 1 curve, 1 crossroad.</b> Units log; boards off or hidden; advisory computed silently. Compare model advisories vs. observed speeds and police-reported crashes. <b>Gate:</b> model precision ≥ 0.8 vs. corroborated events; false-alarm ≤ 20%.</p></div>
+      <div class="card reveal" style="--d:200ms"><h4><span class="chip em">Phase 2 · 12 wks</span></h4><p><b>Advisory-on, assisted dispatch.</b> Units live; dispatcher console in shadow-then-assisted mode for verified crashes; monthly audit review. <b>Gate:</b> measurable variance reduction; no over-reliance incidents; DPDP audit clean.</p></div>
     </div>
 
     <div class="grid g-2">

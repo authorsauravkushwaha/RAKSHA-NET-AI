@@ -1,0 +1,4 @@
+# In-vehicle SDK reference deps (Python). Minimal by design so it runs on
+# Linux-based vehicle compute (AGL, telematics units) as well as dev/CI.
+# MQTT is optional — only needed when RAKSHA_TRANSPORT=mqtt.
+paho-mqtt>=1.6.0

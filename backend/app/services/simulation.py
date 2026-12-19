@@ -40,6 +40,7 @@ SCENARIO_META = {
     "emergency_routing": ("Scenario 6 — Emergency routing", "Verified incident; ambulance + hospital suitability computed with one blocked route."),
     "network_failure": ("Scenario 7 — Network failure", "Gateway drops; events are queued locally, then synced on restore."),
     "false_alarm": ("Scenario 8 — False alarm", "Pothole braking looks like a crash; stays SUSPECTED until a human operator rejects it."),
+    "vehicle_convoy": ("Scenario 9 — In-vehicle fleet streaming", "Demo cars (sensor_type='vehicle') stream estimated telemetry via the in-vehicle SDK contract."),
 }
 
 
@@ -153,6 +154,7 @@ class SimulationService:
                 "emergency_routing": self._scenario_emergency_routing,
                 "network_failure": self._scenario_network_failure,
                 "false_alarm": self._scenario_false_alarm,
+                "vehicle_convoy": self._scenario_vehicle_convoy,
             }[scenario]
             db = SessionLocal()
             try:
@@ -384,6 +386,43 @@ class SimulationService:
         self._entry("incident", "SUSPECTED crash created from a single deceleration signal",
                     {"incident_id": incident.id})
         self._entry("action", "Awaiting human operator decision — open Crash Incidents and reject as FALSE_ALARM if confirmed benign. No auto-dispatch will occur.")
+
+    def _scenario_vehicle_convoy(self, db: Session) -> None:
+        """Demo cars stream estimated telemetry through the in-vehicle SDK contract.
+
+        Every row is raw_source='estimated' with meta.source='in-vehicle-sdk' so it
+        is honest demonstration data (never 'real'). This exercises the exact path a
+        car's onboard agent would use: anonymous track id, no plate/VIN, method=obd-can.
+        """
+        vehicles = db.query(Sensor).filter_by(sensor_type="vehicle").all()
+        if not vehicles:
+            self._entry("info", "No sensor_type='vehicle' sensors seeded — nothing to stream")
+            return
+        tracks = ["tok-convoy-a", "tok-convoy-b", "tok-convoy-c", "tok-convoy-d"]
+        for i in range(12):
+            if not self._sleep(0.5):
+                return
+            with self._lock:
+                self._state["tick"] = i + 1
+            for j, v in enumerate(vehicles):
+                speed = 58 + (i * 3 + j * 7) % 35
+                is_speeding = speed > 80
+                meta = {
+                    "method": "obd-can", "calibration_ref": "CAL-DEMO",
+                    "source": "in-vehicle-sdk",
+                    "vehicle_id": f"veh-anon-{v.code[-3:].lower()}",
+                    "trip_id": tracks[(i + j) % len(tracks)],
+                }
+                db.add(TelemetryEvent(
+                    sensor_id=v.id, road_segment_id=v.road_segment_id,
+                    vehicle_track_id=tracks[(i + j) % len(tracks)],
+                    vehicle_type="car", speed_kmh=float(speed), heading_deg=90.0,
+                    lat=v.lat, lng=v.lng,
+                    event_type="speeding" if is_speeding else "vehicle",
+                    raw_source="estimated", meta=json.dumps(meta)))
+            db.commit()
+            self._entry("telemetry", f"convoy tick {i+1}: {len(vehicles)} onboard units streaming (estimated)")
+        self._entry("info", "In-vehicle convoy demo complete — telemetry is estimated/demo, not field-measured")
 
     # ------------------------------------------------------------- internals
     def _update_hotspot(self, db: Session, seg: RoadSegment, lat: float, lng: float,

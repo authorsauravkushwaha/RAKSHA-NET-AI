@@ -1,0 +1,16 @@
+{
+  "name": "@raksha-net/vehicle-sdk",
+  "version": "1.0.0",
+  "description": "RakshaNet in-vehicle software SDK — TypeScript reference (Node / IVI / AGL). Portable edge of RAKSHA-NET when installed in a car.",
+  "license": "MIT",
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "emit": "tsc -p tsconfig.json && node dist/emit.js"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0"
+  }
+}

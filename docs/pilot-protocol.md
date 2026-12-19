@@ -25,11 +25,33 @@ that someone signs.
 - **Site:** one rural highway segment already in `road_segments` (or add it via `POST /api/v1/roads`).
 - **Instrument:** one commercially calibrated speed instrument (doppler radar gun or lidar with a
   current calibration certificate), *or* inductive loops owned by the road authority.
-  The ESP32 node's HB100/RCWL radar gate is a presence sensor — it does **not** measure speed and must
-  stay `speed_kmh = null`.
+  A presence-only radar gate (e.g. HB100/RCWL) is a presence sensor — it does **not** measure speed and must
+  stay `speed_kmh = null`. (The same rule applies to an in-vehicle presence signal.)
 - **Duration:** ≥ 2 weekdays + 1 weekend day, daylight and night sessions.
 - **Permissions:** written permission from the road-owning authority; no video retained; no plates recorded.
 - **People:** 2 observers (one operates the instrument, one logs), 1 safety marshal.
+
+### 2b. In-vehicle software as a measurement source (the car runs RAKSHA-NET)
+
+The platform is fully software: a car's onboard compute runs the in-vehicle agent
+(`vehicle/sdk/`, porting guide `vehicle/spec.md`) and streams telemetry. A vehicle
+can be a *legitimate field instrument* **only when its signal path is calibrated and
+signed off** under §3 — the software does not make the measurement trustworthy by itself.
+
+- **OBD-II / CAN speed** — valid as `real` when the bus read is mapped to a calibration
+  record (`method: obd-can`, `calibration_ref: CAL-…`). The agent (`ObdCanSource`) reads
+  speed/RPM; uncalibrated estimates use `raw_source=estimated`.
+- **GNSS-RTK / dual-GNSS speed** — valid as `real` (`method: gps-imu`) with a calibration
+  record naming the receiver and cosine/mounting correction.
+- **Presence radar / single-GNSS** — a *presence* signal; must stay `speed_kmh = null`
+  and `raw_source=estimated`. It may still raise `event_type` like `near_miss`/`hazard`.
+
+Whatever the source, the provenance gate is identical: `raw_source=real` requires
+`observed_at` + `meta.method` + `meta.calibration_ref`, and the row is audited to the
+attesting user. The multi-language SDKs (Python / C / TypeScript) all emit the same
+contract validated by `vehicle/conformance/check.py`, so a vehicle port is proven
+compatible before it touches the ledger. Enroll a unit with
+`scripts/vehicle/provision_vehicle.sh` (software enrollment — no flashing).
 
 ## 3. Calibration record (`calibration_ref`)
 
@@ -58,6 +80,28 @@ before any analysis. (The platform cannot verify the external record; the pilot 
    (token of an AUTHORITY or SYSTEM_ADMIN account — the ingest is audited to it).
 5. Confirm on the ledger: `GET /api/v1/analytics/provenance` → `telemetry.by_source.real` grows;
    `field_data_present` becomes `true`.
+
+### 4b. Executable one-site runner (`scripts/pilot/run_pilot.py`)
+
+The manual steps above are wrapped in one gated command so the procedure cannot be skipped
+or mislabeled. It orchestrates register → dry-run → ingest → provenance check → descriptive report.
+
+```bash
+python3 scripts/pilot/run_pilot.py \
+    --api https://control.example.org/api/v1 --token "$RAKSHA_TOKEN" \
+    --sensor-code RAD-PILOT-01 --sensor-name "Lidar WB-NH16 km112" --sensor-type radar \
+    --lat 22.3358 --lng 87.3239 \
+    --csv day1.csv --site-code WB-NH16-KM112-113 \
+    --authority-ref "NHAI/PD/2026/0042" --calibration-ref CAL-2026-12-001 \
+    --ack-no-safety-claim
+```
+
+Honesty rails enforced in code (see `backend/tests/test_pilot.py`):
+- `--assert-safety-claim` is **refused** (exit 2) — a one-site pilot cannot claim crash/casualty reduction.
+- `--ack-no-safety-claim` is **required** to emit the report; the report carries a "no safety-impact
+  claim" banner by construction.
+- The report is descriptive only (speed distribution vs limit, RiskCast comparison, pipeline latency).
+
 
 ## 5. What a pilot can and cannot conclude
 
