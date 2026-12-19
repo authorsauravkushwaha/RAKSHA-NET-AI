@@ -26,6 +26,7 @@ from app.services import routing
 from app.services.audit import create_alert, write_audit
 from app.services.crash_detection import CORROBORATION_SIGNALS, evaluate_verification
 from app.services.emergency import HospitalCandidate, score_hospitals, select_ambulance
+from app.services.hotspots import refresh_hotspot
 from app.services.near_miss import ConflictInput, compute_conflict, hotspot_recommendation
 from app.services.risk_engine import RiskInput, evaluate_risk
 
@@ -273,7 +274,7 @@ class SimulationService:
                                    relative_speed_kmh=comp.relative_speed_kmh,
                                    ttc_seconds=comp.ttc_seconds, severity=comp.severity,
                                    confidence=comp.confidence, sensor_source="simulated",
-                                   verification_status="unverified")
+                                   verification_status="verified")
                 db.add(ev)
                 db.commit()
                 self._update_hotspot(db, seg, midpoint_lat, midpoint_lng, ev.event_type, comp.severity)
@@ -427,21 +428,8 @@ class SimulationService:
     # ------------------------------------------------------------- internals
     def _update_hotspot(self, db: Session, seg: RoadSegment, lat: float, lng: float,
                         event_type: str, severity: str) -> None:
-        weight = {"low": 1, "moderate": 2, "high": 3, "severe": 4}.get(severity, 2)
-        hotspot = db.query(RiskHotspot).filter_by(road_segment_id=seg.id).first()
-        if hotspot is None:
-            hotspot = RiskHotspot(road_segment_id=seg.id, lat=lat, lng=lng,
-                                  near_miss_count=1, severity_weight=weight,
-                                  dominant_event_type=event_type,
-                                  last_event_at=datetime.now(timezone.utc))
-            db.add(hotspot)
-        else:
-            hotspot.near_miss_count += 1
-            hotspot.severity_weight += weight
-            hotspot.last_event_at = datetime.now(timezone.utc)
-            if hotspot.severity_weight and event_type:
-                hotspot.dominant_event_type = event_type
-        hotspot.recommendation = hotspot_recommendation(hotspot.near_miss_count, hotspot.dominant_event_type)
+        """Derive the hotspot from verified events (no blind increment)."""
+        refresh_hotspot(db, seg.id, lat, lng)
         db.commit()
 
     def _auto_recommend_emergency(self, db: Session, incident: CrashIncident,

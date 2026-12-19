@@ -4,28 +4,30 @@ Use this as the gate list before any pilot or public deployment.
 
 ## Deployment checklist
 ### Infrastructure
-- [ ] PostgreSQL 16 + PostGIS (compose included; GeoPandas not required by current schema)
+- [ ] PostgreSQL 16 + PostGIS (compose included). Portable schema keeps lat/lng; `deploy/postgis/spatial.sql` adds geometry + GiST indexes for spatial queries at scale
 - [x] Redis for sessions/OTP/rate limiting — mandatory in production (gate refuses without it)
 - [x] Reverse proxy with TLS 1.3 + HSTS + CSP + X-Frame-Options (`deploy/nginx`, headers also set by the API)
 - [ ] Secrets via vault/SSM — never `.env` on disk in production
 - [ ] Object storage (S3-compatible) for future evidence assets (none in v1)
-- [ ] Backups: PITR for Postgres; restore drill documented
+- [ ] Backups: PITR for Postgres. Restore drill is scripted (`scripts/dr/restore_drill.sh`) but no signed drill record exists yet
 ### Application
 - [x] `ENVIRONMENT=production` gate (refuses dev SECRET_KEY, SQLite, no Redis, http origins, OTP=log, demo seed)
 - [x] Alembic migrations as sole schema authority (`create_all` skipped in production)
 - [x] Rate limiting on `/auth/*`, telemetry ingest and all routes (Redis fixed window)
 - [ ] Structured JSON logs → SIEM; correlation IDs
-- [ ] Health checks wired to orchestrator liveness/readiness
+- [ ] Health checks wired to orchestrator liveness/readiness (`/api/v1/health` exists; probes not yet configured in a real orchestrator)
 ### Safety & governance
 - [ ] Human-in-the-loop verified in UAT by dispatch partners
-- [ ] Audit log retention + tamper-evidence (hash chain or WORM sink)
-- [ ] DPIA signed; consent ledger tested; erasure drill executed
-- [ ] False-positive/negative rates measured on instrumented site before public claims
+- [x] Audit log hash chain + `GET /api/v1/audit/verify` (tamper-evident)
+- [ ] Audit export to WORM/object-lock storage + daily chain-head anchoring
+- [x] Consent ledger implemented and tested (`/users/me/consent`)
+- [ ] DPIA signed; erasure drill executed
+- [ ] False-positive/negative rates measured on instrumented site before public claims (only process indicators exist: `/analytics/detection-quality`)
 ### Verification
 - [x] `pytest` green on PostgreSQL 16 + Redis (sandbox run + CI job `backend-postgres`)
 - [ ] Frontend build warns clean; bundle < 400 kB initial
-- [ ] Playwright E2E: login → simulate crash → verify → assign → close
-- [ ] Load test report committed to `docs/`
+- [ ] Playwright E2E: login → simulate crash → verify → assign → close (API-level workflow is covered by pytest)
+- [ ] Load test report committed to `docs/` — benchmark harness exists (`scripts/bench/telemetry_scale.py`), no committed 1M-row run yet
 
 ## Environment variables
 See `.env.example` — every variable documented. App fails fast on missing SECRET_KEY in production.

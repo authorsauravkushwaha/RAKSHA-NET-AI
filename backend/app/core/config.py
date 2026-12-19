@@ -33,6 +33,33 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     log_level: str = "INFO"
 
+    # --- Risk model (v2) ---
+    # JSON overrides for factor weights and environmental breakpoints. Empty means
+    # the documented engineering defaults in services/risk_engine.py are used.
+    risk_weight_overrides: str = ""            # e.g. '{"speeding_severe": 35}'
+    risk_env_thresholds: str = ""              # e.g. '{"visibility_poor_m": 150}'
+    # Optional path to a fitted calibration (isotonic knots). Empty = disabled;
+    # see ai-engine/training/artifacts/calibration.json and the model card.
+    risk_calibration_path: str = ""
+
+    # --- Incident verification hardening ---
+    # Freshness window: evidence older than this cannot corroborate a new incident.
+    evidence_freshness_seconds: int = 300
+    # Per-device shared secrets (JSON {device_id: secret}) used to check the
+    # HMAC-SHA256 signature on device evidence. Empty => signatures are recorded
+    # but not required.
+    evidence_device_secrets: str = ""
+    # When true, unsigned or badly signed device evidence is ignored entirely.
+    require_signed_evidence: bool = False
+
+    # --- Routing ---
+    routing_circuity_factor: float = 1.35
+
+    # --- LifeBridge hospital scoring (configurable, unvalidated defaults) ---
+    hospital_scoring_weights: str = ""         # JSON {"time":0.4,"trauma":0.3,...}
+    hospital_reference_eta_minutes: float = 30.0
+    hospital_capability_freshness_days: int = 90
+
     # --- Risk thresholds (configurable, percent 0-100) ---
     risk_threshold_moderate: int = 26
     risk_threshold_high: int = 51

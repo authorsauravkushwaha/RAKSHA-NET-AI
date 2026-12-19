@@ -13,7 +13,8 @@ from app.models import NearMissEvent, RiskAssessment, RoadSegment
 from app.schemas import RiskEvaluateRequest
 from app.services import serialize
 from app.services.audit import create_alert
-from app.services.risk_engine import WEIGHT_VERSION, WEIGHTS, RiskInput, evaluate_risk
+from app.services.risk_engine import (WEIGHT_VERSION, RiskConfig, RiskInput, calibration_status,
+                                      evaluate_risk, risk_config_from_settings)
 
 router = APIRouter(prefix="/risk", tags=["risk"])
 
@@ -50,13 +51,19 @@ def evaluate(body: RiskEvaluateRequest, db: Session = Depends(get_db),
                     obstacle_distance_m=body.obstacle_distance_m, sudden_braking=body.sudden_braking,
                     near_misses_30d=near30, lit=body.lit, is_night=body.is_night,
                     gradient_percent=body.gradient_percent, confidence=body.confidence,
-                    data_source=body.data_source)
-    res = evaluate_risk(inp, _thresholds())
+                    data_source=body.data_source, vehicle_class=body.vehicle_class,
+                    speed_uncertainty_kmh=body.speed_uncertainty_kmh,
+                    sensor_count=body.sensor_count)
+    config: RiskConfig = risk_config_from_settings(_thresholds(), body.vehicle_class)
+    res = evaluate_risk(inp, config=config)
     record = RiskAssessment(
         road_segment_id=segment.id if segment else None, risk_score=res.risk_score,
         category=res.category, factors=json.dumps([f.as_dict() for f in res.factors]),
         advisory_speed_kmh=res.advisory_speed_kmh, confidence=res.confidence,
-        data_source=res.data_source)
+        data_source=res.data_source, raw_score=res.raw_score,
+        risk_probability=res.risk_probability,
+        probability_calibrated=res.probability_calibrated,
+        vehicle_class=res.vehicle_class)
     db.add(record)
     if res.risk_score >= _thresholds()[1] and segment:
         create_alert(db, level="danger" if res.risk_score < _thresholds()[2] else "critical",
@@ -66,7 +73,16 @@ def evaluate(body: RiskEvaluateRequest, db: Session = Depends(get_db),
     db.refresh(record)
     return {"assessment": serialize.risk_assessment(record), "explanation": res.explanation,
             "weight_version": WEIGHT_VERSION,
-            "note": "Advisory only. Never above legal limit; not an official speed restriction."}
+            "risk_probability": res.risk_probability,
+            "probability_calibrated": res.probability_calibrated,
+            "calibration": calibration_status(),
+            "vehicle_class": res.vehicle_class,
+            "advisory_speed_basis": res.advisory_speed_basis,
+            "stopping_distance_m": res.stopping_distance_m,
+            "confidence_breakdown": res.confidence_breakdown,
+            "thresholds": dict(zip(("moderate", "high", "critical"), res.thresholds)),
+            "note": ("Advisory only. Never above the legal limit; not an official speed restriction. "
+                     "risk_probability is calibrated only when probability_calibrated=true.")}
 
 
 @router.get("/segments")
@@ -95,7 +111,10 @@ def risk_history(segment_id: str | None = Query(default=None), limit: int = 100,
     if segment_id:
         q = q.filter_by(road_segment_id=segment_id)
     rows = q.order_by(RiskAssessment.created_at.desc()).limit(min(limit, 500)).all()
+    cfg = risk_config_from_settings(_thresholds())
     return {"assessments": [serialize.risk_assessment(r) for r in rows],
             "weight_version": WEIGHT_VERSION,
-            "weights": WEIGHTS,
-            "thresholds": dict(zip(("moderate", "high", "critical"), _thresholds()))}
+            "weights": cfg.weights,
+            "thresholds": dict(zip(("moderate", "high", "critical"), cfg.thresholds)),
+            "env_thresholds": cfg.env.as_dict(),
+            "calibration": calibration_status()}

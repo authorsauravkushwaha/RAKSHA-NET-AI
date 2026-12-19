@@ -19,7 +19,17 @@ connection pooling and a load harness (k6/Locust) against a staging environment.
 
 ## Database
 - SQLite WAL mode; indexed on hot paths (audit_logs(created_at), telemetry(sensor_id, observed_at), incidents(state, created_at)).
-- Seed volume: small (KBs). Performance at 10⁶+ telemetry rows untested — add TimescaleDB or partitioning + retention job (privacy ≤72 h derived data).
+- Composite indexes added for the queries the API actually runs:
+  `telemetry_events(road_segment_id, observed_at)`, `near_miss_events(road_segment_id, created_at)`,
+  `risk_assessments(road_segment_id, created_at)`, `risk_hotspots(cell_key)`, `audit_logs(entry_hash)`.
+- Analytics "latest assessment per segment" is a single greatest-n-per-group query (no N+1 loop).
+- **Scale is still unproven.** Use the committed harness and record the result:
+  ```bash
+  DATABASE_URL=postgresql+psycopg://... python scripts/bench/telemetry_scale.py --rows 1000000
+  ```
+  A 1M-row run has not been committed; until it is, treat "one million telemetry rows" as untested
+  (audit item 90). PostGIS geometry + GiST indexes are available via `deploy/postgis/spatial.sql`;
+  partition/retention (privacy ≤72 h for derived data) is not implemented.
 
 ## Known inefficiencies (accepted for demo)
 - Analytics window filtering in Python rather than SQL (fine at demo volumes).

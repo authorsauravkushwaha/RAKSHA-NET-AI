@@ -26,7 +26,8 @@ class LoginRequest(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str
+    # Optional: browsers present the httpOnly cookie instead.
+    refresh_token: str = ""
 
 
 def _otp_target(v: str) -> str:
@@ -116,8 +117,11 @@ class RiskEvaluateRequest(BaseModel):
     lit: bool = True
     is_night: bool = False
     gradient_percent: float = Field(default=0.0, ge=-45, le=45)
-    confidence: float = Field(default=0.7, ge=0, le=1)
+    confidence: float | None = Field(default=None, ge=0, le=1)
     data_source: Literal["real", "simulated", "uploaded", "estimated"] = "simulated"
+    vehicle_class: Literal["car", "motorcycle", "truck", "bus", "auto", "unknown"] = "car"
+    speed_uncertainty_kmh: float | None = Field(default=None, ge=0, le=50)
+    sensor_count: int = Field(default=1, ge=1, le=200)
 
 
 # ----------------------------------------------------------------- near-miss
@@ -134,6 +138,11 @@ class NearMissCreate(BaseModel):
     severity: Literal["low", "moderate", "high", "severe"] = "moderate"
     confidence: float = Field(default=0.6, ge=0, le=1)
     sensor_source: Literal["real", "simulated", "uploaded", "estimated"] = "simulated"
+    device_id: str | None = Field(default=None, max_length=64)
+    observed_at: datetime | None = None
+    exposure_passes: int | None = Field(default=None, ge=0, le=10_000_000,
+                                        description="Vehicle passes observed in the same window (for rate normalisation)")
+    dedup_window_seconds: int = Field(default=30, ge=1, le=3600)
 
 
 class NearMissComputeRequest(BaseModel):
@@ -149,6 +158,17 @@ class NearMissComputeRequest(BaseModel):
     vehicle_b_lng: float | None = Field(default=None, ge=-180, le=180)
     vehicle_a_speed_kmh: float | None = Field(default=None, ge=0, le=350)
     vehicle_b_speed_kmh: float | None = Field(default=None, ge=0, le=350)
+    vehicle_a_heading_deg: float | None = Field(default=None, ge=0, le=360)
+    vehicle_b_heading_deg: float | None = Field(default=None, ge=0, le=360)
+    relative_accel_mps2: float | None = Field(default=None, ge=-12, le=12)
+    # PET needs observed passage times at the conflict point, not arrival estimates
+    vehicle_a_passage_at: datetime | None = None
+    vehicle_a_clear_at: datetime | None = None
+    vehicle_b_passage_at: datetime | None = None
+    vehicle_b_clear_at: datetime | None = None
+    position_sigma_m: float = Field(default=3.0, ge=0, le=50)
+    speed_sigma_kmh: float = Field(default=2.0, ge=0, le=30)
+    time_sigma_s: float = Field(default=0.2, ge=0, le=5)
 
 
 # ----------------------------------------------------------------- incidents
@@ -160,8 +180,13 @@ class IncidentCreate(BaseModel):
     source: Literal["manual", "telemetry", "camera", "radar", "connected_vehicle", "simulated"] = "manual"
     signal_type: Literal["deceleration", "impact", "camera", "radar", "manual_report", "connected_vehicle"] | None = None
     signal_confidence: float = Field(default=0.5, ge=0, le=1)
+    signal_device_id: str | None = Field(default=None, max_length=64,
+                                         description="Physical device that produced the initial signal")
+    signal_observed_at: datetime | None = None
+    signal_signature: str | None = Field(default=None, max_length=128)
     vehicles_involved: int | None = Field(default=None, ge=1, le=100)
     possible_blockage: bool | None = None
+    reported_casualties: int | None = Field(default=None, ge=0, le=500)
 
 
 class IncidentStatusPatch(BaseModel):
@@ -181,6 +206,9 @@ class EvidenceAddRequest(BaseModel):
     confidence: float = Field(default=0.6, ge=0, le=1)
     details: dict[str, Any] = Field(default_factory=dict)
     source: Literal["real", "simulated", "uploaded", "estimated"] = "simulated"
+    device_id: str | None = Field(default=None, max_length=64)
+    observed_at: datetime | None = None
+    signature: str | None = Field(default=None, max_length=128)
 
 
 class RejectRequest(BaseModel):
@@ -198,6 +226,10 @@ class HospitalCreate(BaseModel):
     contact: str = ""
     is_simulated: bool = True
     capabilities: list[str] = Field(default_factory=list)
+    ed_beds_available: int | None = Field(default=None, ge=0, le=5000)
+    ed_capacity: int | None = Field(default=None, ge=0, le=5000)
+    diversion: bool = False
+    availability_source: Literal["operator", "facility_feed", "demo_seed"] = "operator"
 
 
 class AmbulanceCreate(BaseModel):
@@ -214,10 +246,29 @@ class AmbulanceLocationPatch(BaseModel):
     lng: float = Field(ge=-180, le=180)
 
 
+class ClosureModel(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    radius_m: float = Field(default=300, ge=10, le=20000)
+    reason: str = Field(default="", max_length=200)
+
+
 class RecommendRequest(BaseModel):
     incident_id: str
     required_capabilities: list[str] = Field(default_factory=list)
+    ambulance_capabilities: list[str] = Field(default_factory=list)
     max_eta_minutes: float = Field(default=120, gt=0, le=600)
+    road_class: Literal["national_highway", "state_highway", "district_road",
+                        "rural_road", "urban_arterial"] = "national_highway"
+    congestion: Literal["free", "moderate", "heavy", "gridlock"] = "moderate"
+    closures: list[ClosureModel] = Field(default_factory=list)
+    alternates: int = Field(default=2, ge=0, le=4)
+
+
+class AllocationRequest(BaseModel):
+    incidents: list[dict[str, Any]] = Field(default_factory=list,
+                                            description="[{incident_id, lat, lng, priority, casualties}]")
+    required_capabilities: list[str] = Field(default_factory=list)
 
 
 class AssignRequest(BaseModel):
@@ -249,6 +300,12 @@ class UserCreateRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=255)
     role: Literal["SYSTEM_ADMIN", "AUTHORITY", "DISPATCHER", "PARAMEDIC", "DRIVER", "ANALYST"]
     password: str = Field(min_length=10, max_length=128)
+
+
+class ConsentRequest(BaseModel):
+    purpose: Literal["telemetry", "location", "emergency_contact", "analytics"]
+    granted: bool
+    policy_version: str = Field(default="2026-12", max_length=32)
 
 
 class UserRolePatch(BaseModel):

@@ -180,3 +180,29 @@ def test_bootstrap_admin_created_once(db_session):
     # demo admin already exists in the test DB -> no second admin is created
     assert bootstrap_admin(db_session, "second@example.org", "a-strong-bootstrap-pw") is False
     assert db_session.query(User).filter_by(email="second@example.org").first() is None
+
+
+def test_device_credential_binds_telemetry_to_the_physical_sensor(client, authority_token):
+    """Audit item 82: a user token alone must not impersonate a deployed device."""
+    A = auth(authority_token)
+    code = "RAD-BIND-001"
+    r = client.post("/api/v1/sensors", headers=A, json={
+        "code": code, "name": "Binding test radar", "sensor_type": "radar",
+        "lat": 22.3358, "lng": 87.3239, "is_simulated": False})
+    if r.status_code == 409:
+        sensor = next(s for s in client.get("/api/v1/sensors", headers=A).json()["sensors"]
+                      if s["code"] == code)
+    else:
+        sensor = r.json()["sensor"]
+
+    cred = client.post(f"/api/v1/sensors/{sensor['id']}/device-credential?rotate=true", headers=A)
+    assert cred.status_code == 201, cred.text
+    secret = cred.json()["device_secret"]
+
+    payload = {"sensor_code": code, "speed_kmh": 64.0, "raw_source": "estimated"}
+    denied = client.post("/api/v1/telemetry", headers=A, json=payload)
+    assert denied.status_code == 403
+
+    accepted = client.post("/api/v1/telemetry", headers={**A, "X-Device-Secret": secret}, json=payload)
+    assert accepted.status_code == 201
+    assert client.get("/api/v1/sensors", headers=A).json()["sensors"]

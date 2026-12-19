@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import (Boolean, Column, DateTime, Float, ForeignKey, Integer,
+from sqlalchemy import (Boolean, Column, DateTime, Float, ForeignKey, Index, Integer,
                         String, Text, UniqueConstraint)
 from sqlalchemy.orm import relationship
 
@@ -92,6 +92,9 @@ class Sensor(Base):
     firmware = Column(String(32), default="1.0.0")
     is_simulated = Column(Boolean, default=True)
     last_heartbeat = Column(DateTime(timezone=True), nullable=True)
+    # v2: per-device secret (hashed, never stored in clear) used to authenticate
+    # device-signed telemetry/evidence. Null means "attested by operator only".
+    device_secret_hash = Column(String(128), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
     road_segment = relationship("RoadSegment")
 
@@ -107,6 +110,9 @@ class SensorHeartbeat(Base):
 
 class TelemetryEvent(Base):
     __tablename__ = "telemetry_events"
+    # Window queries filter by segment + time; without a composite index a
+    # million-row table degrades to a scan (performance.md, audit item 90).
+    __table_args__ = (Index("ix_telemetry_segment_observed", "road_segment_id", "observed_at"),)
     id = Column(String(36), primary_key=True, default=uuid_str)
     sensor_id = Column(String(36), ForeignKey("sensors.id"), nullable=True)
     road_segment_id = Column(String(36), ForeignKey("road_segments.id"), nullable=True, index=True)
@@ -127,6 +133,7 @@ class TelemetryEvent(Base):
 
 class RiskAssessment(Base):
     __tablename__ = "risk_assessments"
+    __table_args__ = (Index("ix_risk_assessment_segment_created", "road_segment_id", "created_at"),)
     id = Column(String(36), primary_key=True, default=uuid_str)
     road_segment_id = Column(String(36), ForeignKey("road_segments.id"), nullable=True, index=True)
     risk_score = Column(Integer, nullable=False)
@@ -135,12 +142,19 @@ class RiskAssessment(Base):
     advisory_speed_kmh = Column(Integer, nullable=False)
     confidence = Column(Float, default=0.7)            # 0..1
     data_source = Column(String(24), default="simulated")
+    # v2: unbounded additive index (ordering preserved above the 0-100 clamp),
+    # monotone risk probability and its calibration status.
+    raw_score = Column(Float, default=0.0)
+    risk_probability = Column(Float, default=0.0)
+    probability_calibrated = Column(Boolean, default=False)
+    vehicle_class = Column(String(24), default="car")
     created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
     road_segment = relationship("RoadSegment")
 
 
 class NearMissEvent(Base):
     __tablename__ = "near_miss_events"
+    __table_args__ = (Index("ix_near_miss_segment_created", "road_segment_id", "created_at"),)
     id = Column(String(36), primary_key=True, default=uuid_str)
     road_segment_id = Column(String(36), ForeignKey("road_segments.id"), nullable=True, index=True)
     event_type = Column(String(32), nullable=False)    # ttc|pet|sudden_braking|close_following|dangerous_overtake
@@ -155,6 +169,11 @@ class NearMissEvent(Base):
     confidence = Column(Float, default=0.6)
     sensor_source = Column(String(24), default="simulated")
     verification_status = Column(String(16), default="unverified")  # unverified|verified|rejected
+    # v2: deterministic de-duplication fingerprint + producing device + observed
+    # conflict timestamps (PET requires real passage times, not arrival estimates).
+    dedup_key = Column(String(80), nullable=True, index=True)
+    device_id = Column(String(64), nullable=True)
+    observed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
     road_segment = relationship("RoadSegment")
 
@@ -168,6 +187,12 @@ class RiskHotspot(Base):
     near_miss_count = Column(Integer, default=0)
     severity_weight = Column(Float, default=0)
     dominant_event_type = Column(String(32), default="")
+    # v2: windowness / spatial granularity / exposure normalisation.
+    event_type_counts = Column(Text, default="{}")      # JSON {event_type: count} in window
+    exposure_passes = Column(Integer, default=0)        # vehicle passes observed in window
+    cell_key = Column(String(32), nullable=True, index=True)  # ~250 m spatial cell
+    window_days = Column(Integer, default=30)
+    window_start = Column(DateTime(timezone=True), nullable=True)
     last_event_at = Column(DateTime(timezone=True), nullable=True)
     recommendation = Column(Text, default="")
     updated_at = Column(DateTime(timezone=True), default=utcnow)
@@ -187,6 +212,9 @@ class CrashIncident(Base):
     possible_blockage = Column(Boolean, nullable=True)
     detection_confidence = Column(Float, default=0.0)
     source = Column(String(24), default="simulated")   # manual|telemetry|camera|radar|simulated
+    # v2: evidence-derived severity + bounded casualty estimate (never presented as fact).
+    severity_basis = Column(Text, default="{}")         # JSON: evidence used for the estimate
+    estimated_victims = Column(Integer, nullable=True)  # lower bound from corroborated reports
     description = Column(Text, default="")
     rejected_reason = Column(Text, default="")
     reported_by = Column(String(36), nullable=True)
@@ -206,6 +234,10 @@ class IncidentEvidence(Base):
     payload = Column(Text, default="{}")               # JSON
     confidence = Column(Float, default=0.5)
     source = Column(String(24), default="simulated")
+    # v2: independence by physical device + cryptographic provenance + freshness.
+    device_id = Column(String(64), nullable=True)
+    signature_valid = Column(Boolean, nullable=True)
+    observed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
     incident = relationship("CrashIncident", back_populates="evidence")
 
@@ -246,6 +278,11 @@ class Hospital(Base):
     contact = Column(String(64), default="")                # demo contact, never dialed by software
     is_simulated = Column(Boolean, default=True)
     last_availability_update = Column(DateTime(timezone=True), default=utcnow)
+    # v2: continuously changing capacity instead of a single boolean.
+    ed_beds_available = Column(Integer, nullable=True)
+    ed_capacity = Column(Integer, nullable=True)
+    diversion = Column(Boolean, default=False)          # facility-reported diversion status
+    availability_source = Column(String(32), default="demo_seed")
     capabilities = relationship("HospitalCapability", back_populates="hospital", cascade="all, delete-orphan")
 
 
@@ -255,6 +292,9 @@ class HospitalCapability(Base):
     hospital_id = Column(String(36), ForeignKey("hospitals.id"), nullable=False, index=True)
     capability = Column(String(64), nullable=False)         # e.g. "ct_scan", "ventilator", "blood_bank"
     available = Column(Boolean, default=True)
+    # v2: capability freshness + provenance so stale tags can be ignored.
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+    source = Column(String(32), default="demo_seed")
     updated_at = Column(DateTime(timezone=True), default=utcnow)
     hospital = relationship("Hospital", back_populates="capabilities")
 
@@ -325,6 +365,9 @@ class AuditLog(Base):
     entity_id = Column(String(64), default="")
     details = Column(Text, default="{}")                          # JSON
     ip_address = Column(String(64), default="")
+    # v2: append-only hash chain (tamper-evident audit trail).
+    prev_hash = Column(String(64), default="")
+    entry_hash = Column(String(64), default="", index=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
 
 
@@ -347,3 +390,30 @@ class SystemHealth(Base):
     status = Column(String(16), default="healthy")               # healthy|degraded|down
     details = Column(Text, default="{}")
     checked_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class IdempotencyKey(Base):
+    """Replay protection for state-creating endpoints (network retries, at-least-once delivery)."""
+
+    __tablename__ = "idempotency_keys"
+    __table_args__ = (UniqueConstraint("endpoint", "key", name="uq_idempotency_endpoint_key"),)
+    id = Column(String(36), primary_key=True, default=uuid_str)
+    key = Column(String(128), nullable=False)
+    endpoint = Column(String(96), nullable=False)
+    request_hash = Column(String(64), default="")
+    response_status = Column(Integer, default=200)
+    response_json = Column(Text, default="{}")
+    created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class ConsentRecord(Base):
+    """Append-only consent ledger (privacy: purpose-bound, versioned, revocable)."""
+
+    __tablename__ = "consent_records"
+    id = Column(String(36), primary_key=True, default=uuid_str)
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    purpose = Column(String(64), nullable=False)          # telemetry|location|emergency_contact|analytics
+    policy_version = Column(String(32), default="")
+    granted = Column(Boolean, default=False, nullable=False)
+    ip_address = Column(String(64), default="")
+    created_at = Column(DateTime(timezone=True), default=utcnow, index=True)

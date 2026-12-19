@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import client_ip, require_permission
 from app.core.database import get_db
 from app.core.security import hash_password
-from app.models import Role, User
-from app.schemas import UserCreateRequest, UserRolePatch
+from app.models import ConsentRecord, Role, User
+from app.schemas import ConsentRequest, UserCreateRequest, UserRolePatch
 from app.services import serialize
 from app.services.audit import write_audit
 
@@ -63,3 +63,35 @@ def deactivate(user_id: str, request: Request, db: Session = Depends(get_db),
     write_audit(db, user.id, "users.deactivate", "user", u.id, {}, client_ip(request))
     db.commit()
     return {"user": serialize.user(u)}
+
+
+@router.get("/me/consent")
+def my_consent(db: Session = Depends(get_db), user=Depends(require_permission("profile:read"))):
+    """Current consent state per purpose (latest record wins) plus full history."""
+    rows = (db.query(ConsentRecord).filter_by(user_id=user.id)
+            .order_by(ConsentRecord.created_at.asc()).all())
+    current: dict[str, dict] = {}
+    for r in rows:
+        current[r.purpose] = {"granted": r.granted, "policy_version": r.policy_version,
+                              "updated_at": serialize.ts(r.created_at)}
+    return {"user_id": user.id, "consent": current,
+            "history": [{"purpose": r.purpose, "granted": r.granted,
+                         "policy_version": r.policy_version,
+                         "created_at": serialize.ts(r.created_at)} for r in rows],
+            "note": "Append-only ledger. Withdrawing consent stops future processing; "
+                    "it does not erase lawfully processed records."}
+
+
+@router.post("/me/consent", status_code=201)
+def set_consent(body: ConsentRequest, request: Request, db: Session = Depends(get_db),
+                user=Depends(require_permission("profile:read"))):
+    row = ConsentRecord(user_id=user.id, purpose=body.purpose, granted=body.granted,
+                        policy_version=body.policy_version, ip_address=client_ip(request))
+    db.add(row)
+    write_audit(db, user.id, "users.consent", "user", user.id,
+                {"purpose": body.purpose, "granted": body.granted,
+                 "policy_version": body.policy_version}, client_ip(request))
+    db.commit()
+    return {"consent": {"purpose": row.purpose, "granted": row.granted,
+                        "policy_version": row.policy_version,
+                        "created_at": serialize.ts(row.created_at)}}

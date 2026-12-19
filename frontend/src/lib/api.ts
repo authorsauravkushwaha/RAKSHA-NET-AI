@@ -11,20 +11,21 @@ export class ApiError extends Error {
   }
 }
 
-const TOKEN_KEY = 'raksha_token';
-const REFRESH_KEY = 'raksha_refresh';
+/**
+ * Token handling (audit item 95).
+ *
+ * The access token lives ONLY in memory: a successful XSS cannot read it back
+ * out of storage, and it disappears when the tab closes. The refresh token is
+ * never exposed to JavaScript at all — the backend sets it as an httpOnly,
+ * SameSite=Strict cookie scoped to /api/v1/auth, and refreshes are done with
+ * `credentials: 'include'`.
+ */
+let accessToken: string | null = null;
 
 export const tokenStore = {
-  get: () => localStorage.getItem(TOKEN_KEY),
-  getRefresh: () => localStorage.getItem(REFRESH_KEY),
-  set(access: string, refresh?: string) {
-    localStorage.setItem(TOKEN_KEY, access);
-    if (refresh) localStorage.setItem(REFRESH_KEY, refresh);
-  },
-  clear() {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(REFRESH_KEY);
-  },
+  get: () => accessToken,
+  set(access: string) { accessToken = access; },
+  clear() { accessToken = null; },
 };
 
 async function parseBody(res: Response) {
@@ -38,21 +39,17 @@ async function parseBody(res: Response) {
 // each other and log the user out.
 let refreshInFlight: Promise<boolean> | null = null;
 
-async function refreshSession(): Promise<boolean> {
+export async function refreshSession(): Promise<boolean> {
   if (refreshInFlight) return refreshInFlight;
   refreshInFlight = (async () => {
-    const refresh = tokenStore.getRefresh();
-    if (!refresh) return false;
     try {
       const res = await fetch(`${API_BASE}/auth/refresh`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: refresh }),
+        credentials: 'include',   // httpOnly refresh cookie
       });
       if (!res.ok) return false;
-      const body = (await res.json()) as { access_token: string; refresh_token?: string };
-      // Store BOTH tokens: the presented refresh token was just revoked by rotation.
-      tokenStore.set(body.access_token, body.refresh_token);
+      const body = (await res.json()) as { access_token: string };
+      tokenStore.set(body.access_token);
       return true;
     } catch {
       return false;
@@ -71,8 +68,8 @@ export async function api<T = unknown>(path: string, options: RequestInit = {}, 
   const token = tokenStore.get();
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
-  if (res.status === 401 && retry && tokenStore.getRefresh()) {
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers, credentials: 'include' });
+  if (res.status === 401 && retry && !path.startsWith('/auth/')) {
     if (await refreshSession()) return api<T>(path, options, false);
     tokenStore.clear();
     window.dispatchEvent(new Event('raksha:unauthorized'));

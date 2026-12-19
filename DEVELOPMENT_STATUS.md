@@ -1,6 +1,23 @@
 # Development Status — RAKSHA-NET AI · 2026-12-19
-**Branch:** `arena/dc4ea5a9-raksha-net-ai` (from `47588ac` on `main`)
-**Overall:** Working v1.0.0 demo. Backend + frontend tests green. Not production-hardened (see gaps).
+**Branch:** `arena/9e7cd2cb-raksha-net-ai` (from `0f80ec6` on `main`)
+**Overall:** Working v1.0.0 demo. Backend **123** / frontend **17** tests green; CI fixed.
+Not production-hardened and **no field evidence** (see gaps and `docs/audit-remediation.md`).
+
+## Audit-remediation pass — 2026-12-19 (100 findings)
+
+The full 100-item audit is answered item-by-item in **`docs/audit-remediation.md`**
+(status, file, test). Headline changes in this pass:
+
+| Area | What changed |
+|---|---|
+| Risk engine v2 | Non-saturating raw index + continuous intensity; physics-based advisory speed (curve/stopping distance); stopping-distance obstacle rule; vehicle-class profiles; configurable env breakpoints; derived confidence; opt-in calibrated probability |
+| Near-Miss v2 | PET from observed passage timestamps only; acceleration-aware TTC; separate TTC/PET severity scales; uncertainty-propagated confidence; geometry-based overtake classification; dedup fingerprints; verified-only, 250 m-cell, 30-day-decayed, exposure-normalised hotspots |
+| ImpactGuard v2 | Independence per physical device; HMAC-signed evidence; freshness window; noisy-OR fusion; terminal states; dispatch lifecycle preserved; secondary-hazard active-state guard; Idempotency-Key; evidence-derived severity/casualty floor |
+| LifeBridge v2 | Stable absolute ETA scoring; configurable/versioned weights; bed-level capacity + diversion; capability freshness; country trauma mapping; capability-first ambulance matching; multi-incident allocation endpoint |
+| Security | Hash-chained audit log + `/audit/verify`; consent ledger; access token in memory + httpOnly refresh cookie; per-device telemetry secret (`X-Device-Secret`); ESLint gate; pip-audit/npm-audit gates |
+| Scale/ops | Composite query indexes; greatest-n-per-group analytics; PostGIS upgrade script; telemetry benchmark script; DR restore-drill script |
+| Research | Training pipeline de-circularised (separate synthetic DGP), region-held-out validation, isotonic calibration, Brier/ECE, honest model card (`validated_on_real_data: false`) |
+| CI (#100) | Hardcoded repo path removed; TypeScript lockfile committed; build-before-emit fixed; edge ports parametric (8080/8443) so host 443 no longer conflicts |
 
 **This session — the pivot to "fully software / into the cars":** the project no longer
 ships firmware, hardware, flashing, wiring, or a BOM. `hardware/` was repurposed into
@@ -17,7 +34,7 @@ valid measurement source **when its signal path is calibrated and signed off**.
 ## Completed & verified
 | Area | Status | Evidence |
 |---|---|---|
-| Backend API (FastAPI, auth, RBAC, telemetry, risk, near-miss, incidents, emergency, analytics, WS, simulation, admin) | ✅ Done | 31/31 pytest; OpenAPI 56 paths; Alembic head `a5660864545e` |
+| Backend API (FastAPI, auth, RBAC, telemetry, risk, near-miss, incidents, emergency, analytics, WS, simulation, admin) | ✅ Done | 123/123 pytest; Alembic head `c1a2b3d4e5f6` |
 | Deterministic RiskCast baseline (factor-labelled RF-like scoring) | ✅ Done | `backend/app/services/risk_engine.py`; `/risk/evaluate` unit-tested |
 | Crash state machine (dual-signal verify, false-alarm audit) | ✅ Done | `crash_detection.py` + tests; API verify/reject exercised |
 | LifeBridge suitability + ETA (OSRM live or labelled fallback-haversine) | ✅ Done | `/emergency/recommend`, `/tracking` tested live — ETA 1.42 min / 3.0 km fallback route |
@@ -57,7 +74,7 @@ valid measurement source **when its signal path is calibrated and signed off**.
 | No field data | Provenance contract at the API: `raw_source=real` requires non-simulated sensor + `observed_at` + method/calibration ref, audited to the attesting user; `GET /analytics/provenance` ledger (measured vs simulated, never merged); `scripts/pilot/ingest_field_csv.py` (refuses plate-like ids); `docs/pilot-protocol.md`. **Zero field rows exist — by design until a pilot runs** | `test_real_telemetry_requires_provenance`, migration `b7c1d2e3f4a5` |
 | Session refresh bug (found via server log) | client discarded the rotated refresh token and raced parallel refreshes → forced logouts; fixed with single in-flight refresh storing both tokens | `frontend/src/test/api-refresh.test.ts` |
 
-Totals this date: backend **78/78** (SQLite and Postgres+Redis), frontend **16/16**, `tsc -b && vite build` clean, vehicle SDK conformance **8/8** across Python/C/TypeScript via `vehicle/conformance/check.py`, production-mode boot verified.
+Totals on 2026-12-18: backend **78/78** (SQLite and Postgres+Redis), frontend **16/16**, `tsc -b && vite build` clean, vehicle SDK conformance **8/8** across Python/C/TypeScript via `vehicle/conformance/check.py`, production-mode boot verified.
 
 ### This session's "fix it" — the car now actually streams (not just description)
 The in-vehicle SDK was wired end-to-end and proven to deliver telemetry into the backend:
@@ -65,7 +82,13 @@ The in-vehicle SDK was wired end-to-end and proven to deliver telemetry into the
 - Demo fleet streams: `seed_vehicle_telemetry` seeds recent `estimated` telemetry for the `vehicle` sensors; `simulation.py` `vehicle_convoy` scenario streams live `estimated` rows (`meta.source="in-vehicle-sdk"`). Both are clearly demo data — `field_data_present` stays `false`.
 - `vehicle/sdk/python/run_agent.py` — runnable agent for a real car's compute (env-configured). CI `vehicle-sdk` builds all three languages; `vehicle-conformance` gates payloads.
 
-## GitHub Actions verification — 2026-12-19, run [this session] — jobs green
+## GitHub Actions verification — 2026-12-18 run (later regressed; see audit item 100)
+
+> **Correction (2026-12-19):** a later `main` run failed — `ModuleNotFoundError: vehicle_sdk`
+> (hardcoded test path), the vehicle-SDK Node setup (missing lockfile) and a host 443 port
+> conflict in `stack-smoke`. All three root causes are fixed in this branch; see
+> `docs/audit-remediation.md` item 100. The table below describes the earlier green run.
+
 | Previously "never built/run here" | Now proven on a runner |
 |---|---|
 | Docker images / compose stack | `stack-smoke`: builds backend + TLS edge images, boots Postgres 16 + Redis 7 + backend + nginx with a self-signed cert, `--wait` healthy; probes through HTTPS: health, HSTS/CSP/XFO, HTTP→HTTPS 301, dashboard HTML, demo login 401, bootstrap admin 200, Alembic-owned schema, demo reset 403, WebSocket 101 via nginx, edge rate limit 503s, `/api/docs` 200 |
@@ -96,7 +119,7 @@ Things the runner found that the sandbox could not: PostGIS `spatial_ref_sys` dr
 
 
 ## Demo accounts (simulation)
-`authority@raksha-net.demo / Authority@Raksha123` · `dispatcher@raksha-net.demo / Dispatcher@Raksha123` · `driver@raksha-net.demo / Driver@Raksha123`
+`authority@raksha-net.demo / Authority@Raksha123` · `dispatcher@raksha-net.demo / Dispatch@Raksha123` · `driver@raksha-net.demo / Driver@Raksha123`
 
 ## Release checklist before any pilot
 - [ ] Legal review (DPDP Act, highway authority permission, signage approvals)

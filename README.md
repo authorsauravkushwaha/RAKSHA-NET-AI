@@ -65,8 +65,8 @@ SECRET_KEY=$(openssl rand -hex 32) docker compose up --build
 
 ## Repository layout
 ```
-backend/        FastAPI + SQLAlchemy (SQLite dev / PostgreSQL prod). 31 passing tests.
-frontend/       React 18 + Vite + TypeScript + Tailwind + Leaflet + Recharts. 13 passing tests.
+backend/        FastAPI + SQLAlchemy (SQLite dev / PostgreSQL prod). 123 passing tests.
+frontend/       React 18 + Vite + TypeScript + Tailwind + Leaflet + Recharts. 17 passing tests.
 ai-engine/      CV adapter (OpenCV), trajectory TTC/PET, reproducible RiskCast experiment pipeline.
 vehicle/        In-vehicle software SDK (the car runs RAKSHA-NET): language-agnostic JSON-Schema contract, Python/C/TypeScript reference SDKs, conformance checker, and the OEM porting guide. Fully software — no firmware, no flashing.
 iot/            Pointers into vehicle/ (MQTT + payload contract, in-vehicle gateway, SDK) — keeps repo layout predictable.
@@ -79,9 +79,14 @@ data/           Schemas, provenance policy, synthetic fixtures.
 ## Provenance & honesty rails (read before judging)
 - Every row/metric carries `raw_source ∈ {real, simulated, uploaded, estimated}` and analytics carry `measurement_note` — **synthetic data cannot masquerade as field measurement**.
 - Radar/CV speeds from the reference hardware are **uncalibrated** ⇒ labelled `estimated`.
-- RiskCast v1 is a deterministic, factor-labelled heuristic. The RandomForest artifact in
-  `ai-engine/training/artifacts/` distils that heuristic on synthetic data (F1 0.88 on held-out synthetic
-  samples — i.e. it fits the rules, not the road). **No crash-prediction or mortality-reduction claim is made.**
+- RiskCast (operational, `riskcast-baseline-2.0`) is a deterministic, factor-labelled heuristic with
+  configurable weights/thresholds and physics-based advisory speeds. It is not a validated crash predictor.
+- The research model in `ai-engine/training/` is trained on a **separate synthetic crash-propensity process**
+  (no longer on rule-engine labels), is calibrated with isotonic regression, and is evaluated on a held-out
+  synthetic region. Model card: `validated_on_real_data: false`. Do not quote its metrics as road performance.
+- Calibrated probabilities are opt-in (`RISK_CALIBRATION_PATH`); the API reports whether the curve was fitted
+  on real data. **No crash-prediction or mortality-reduction claim is made.**
+- Tokens: the access token is kept in memory only; the refresh token lives in an httpOnly `SameSite=Strict` cookie.
 - No automatic emergency dialing, no enforcement, no fines — ever. Humans dispatch.
 
 ## Free APIs wired in
@@ -112,16 +117,28 @@ local law always wins.
 
 ## Testing
 ```bash
-cd backend && . .venv/bin/activate && python -m pytest -q     # 31 passed
-cd frontend && npm test                                        # 13 passed (vitest)
+cd backend && . .venv/bin/activate && python -m pytest -q     # 123 passed
+cd frontend && npm ci && npm run lint && npm test              # 17 passed (vitest)
+cd frontend && npm run build
+python ai-engine/training/train_risk_model.py --smoke --out /tmp/riskcast   # pipeline + artefact contract
 ```
+CI also runs: Alembic migrate + drift check + downgrade/upgrade round-trip on PostgreSQL 16 + Redis,
+the production boot gate, the full compose stack behind TLS, cross-language vehicle-SDK conformance,
+`pip-audit` / `npm audit` security gates, and the model-artefact honesty contract.
+
+Every finding from the 100-item audit is tracked in **`docs/audit-remediation.md`**
+(fixed / improved / documented / open-with-owner).
 
 ## Production readiness
 See `docs/production-readiness.md`, `backend/security-review.md`, `backend/performance.md`.
-Demo is **not** hardened: add TLS, rate limiting, CSP/HSTS, secret rotation, PostgreSQL HA,
-dependency audits and a load test before any public deployment. This system is not
+The API now ships rate limiting, CSP/HSTS/security headers, a production config gate, hash-chained audit
+logs, httpOnly refresh cookies, device credentials and dependency-audit gates. Still outstanding for any
+public deployment: secret manager, PostgreSQL HA + PITR drill sign-off, load-test report at target scale,
+a third-party penetration test, and the field/partner evidence listed in `docs/audit-remediation.md`. This system is not
 certified for medical, enforcement or life-safety actuation.
 
 ## Licence & legal
-Demo/research code. Maps © OpenStreetMap contributors (ODbL). Bundled corridor geography is demonstration data.
+MIT — see [`LICENSE`](LICENSE). The licence text is followed by a safety notice: this software is
+decision support, not a validated safety system.
+Maps © OpenStreetMap contributors (ODbL). Bundled corridor geography is demonstration data.
 This repository implies **no government endorsement** (NHAI/PWD/MoRTH/police) of any kind.
