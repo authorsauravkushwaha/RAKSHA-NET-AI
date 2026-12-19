@@ -21,7 +21,7 @@ attacks on reference hardware.
 | Production config gate (refuses dev SECRET_KEY, SQLite, missing Redis, http origins, OTP=log, demo seed) | `Settings.production_problems()` |
 | RBAC with least privilege, per-endpoint permissions | `app/core/roles.py`, `app/api/deps.py` |
 | Access token: memory only (never localStorage); refresh token: httpOnly + SameSite=Strict cookie scoped to `/api/v1/auth`, rotated on use | `app/api/auth.py`, `frontend/src/lib/api.ts` |
-| Tamper-evident audit log (SHA-256 hash chain) + `GET /api/v1/audit/verify` | `app/services/audit.py` |
+| Tamper-evident audit log (SHA-256 hash chain) + `GET /api/v1/admin/audit/verify` | `app/services/audit.py` |
 | Per-device credential binding for sensors (`X-Device-Secret`, SHA-256 digest stored) | `app/api/sensors.py` |
 | HMAC-SHA256 device signatures for incident evidence (`REQUIRE_SIGNED_EVIDENCE` to enforce) | `app/services/crash_detection.py`, `app/api/incidents.py` |
 | Idempotency keys on incident/evidence creation | `app/services/idempotency.py` |

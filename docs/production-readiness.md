@@ -18,7 +18,7 @@ Use this as the gate list before any pilot or public deployment.
 - [ ] Health checks wired to orchestrator liveness/readiness (`/api/v1/health` exists; probes not yet configured in a real orchestrator)
 ### Safety & governance
 - [ ] Human-in-the-loop verified in UAT by dispatch partners
-- [x] Audit log hash chain + `GET /api/v1/audit/verify` (tamper-evident)
+- [x] Audit log hash chain + `GET /api/v1/admin/audit/verify` (tamper-evident)
 - [ ] Audit export to WORM/object-lock storage + daily chain-head anchoring
 - [x] Consent ledger implemented and tested (`/users/me/consent`)
 - [ ] DPIA signed; erasure drill executed

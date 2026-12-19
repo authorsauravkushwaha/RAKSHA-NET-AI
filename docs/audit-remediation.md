@@ -171,7 +171,7 @@ instrument contributes data.
 | # | Finding | Status | Change |
 |---|---|---|---|
 | 92 | No DR process | **IMPROVED** | `scripts/dr/restore_drill.sh` performs a backup → restore → row-count verification and exits non-zero on mismatch; a signed drill record is still required. |
-| 93 | Audit logs not tamper-evident | **FIXED** | Hash-chained audit log (`prev_hash`/`entry_hash`) + `GET /admin/audit/verify`; tampering is detected in tests. External WORM anchoring remains documented as future work. |
+| 93 | Audit logs not tamper-evident | **FIXED** | Hash-chained audit log (`prev_hash`/`entry_hash`) + `GET /api/v1/admin/audit/verify`; tampering is detected in tests. External WORM anchoring remains documented as future work. |
 | 94 | Consent enforcement incomplete | **FIXED** | Append-only `consent_records` ledger + `GET/POST /users/me/consent`; changes are audited (tested). |
 | 95 | JWT in localStorage | **FIXED** | Access token is memory-only; refresh token is an httpOnly, SameSite=Strict cookie scoped to `/api/v1/auth`. Frontend tests assert localStorage stays empty. |
 | 96 | No independent penetration test | OPEN | Engineering self-review only; third-party test not performed. |
