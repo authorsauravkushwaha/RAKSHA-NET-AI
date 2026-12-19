@@ -1,19 +1,21 @@
-# IoT Integration — pointers
+# IoT / In-Vehicle Integration — pointers
 
-The runnable reference implementation of the gateway and firmware lives in
-[`hardware/`](../hardware/) (single source of truth). This directory exists for
-the recommended repository layout:
+RAKSHA-NET is fully software. The "edge" is now **in-vehicle software**: a car's
+onboard compute runs the RAKSHA-NET agent and streams telemetry to the backend. The
+runnable reference for that agent lives in [`vehicle/`](../vehicle/) (single source
+of truth). This directory exists for the recommended repository layout and to point
+at the right file.
 
-- `iot/firmware/` → symlink-style pointer note: see `hardware/esp32-firmware/`
-- `iot/gateway/` → see `hardware/raspberry-pi-gateway/`
-- `iot/mqtt/` → topic + payload contract: `hardware/sensor-protocol.md`
-- `iot/simulators/` → the backend simulation engine (`backend/app/services/simulation.py`)
-  and offline generators in `simulation/generators/` are the "virtual gateway fleet".
+- `iot/firmware/` → the in-vehicle **software** SDK (no flashing): `vehicle/sdk/` — Python, C, and TypeScript references.
+- `iot/gateway/` → the in-vehicle agent as an edge gateway: `vehicle/sdk/python/vehicle_sdk/agent.py` (`VehicleAgent` + `OfflineQueue` store-and-forward).
+- `iot/mqtt/` → topic + payload contract: `vehicle/spec/vehicle-telemetry.schema.json` (language-agnostic), enforced by `vehicle/conformance/check.py`.
+- `iot/simulators/` → the backend simulation engine (`backend/app/services/simulation.py`) and offline generators in `simulation/generators/` are the "virtual fleet".
 
 ## Protocol summary
-JSON over MQTT 3.1.1, QoS1, topics `rakshanet/<site_id>/<node_id>/telemetry|health|event`.
-Backend ingest fallback: `POST /api/v1/telemetry` (raw_source `real|simulated|uploaded|estimated`).
+JSON over HTTPS (`POST /api/v1/telemetry`) or MQTT 3.1.1, QoS1, topic
+`rakshanet/<segment_code>/<unit_code>/telemetry`. `raw_source` ∈
+`real|estimated|uploaded`. Liveness: `POST /api/v1/sensors/heartbeat`.
 
-## Why MQTT + SQLite buffer
-Roadside connectivity is unreliable in rural corridors; at-least-once delivery with a
-durable local ring buffer preserves events through outages (see Scenario 7).
+## Why MQTT + offline queue
+In-car connectivity drops in rural corridors; at-least-once delivery with the agent's
+`OfflineQueue` (exponential back-off, ring buffer) preserves events through outages.

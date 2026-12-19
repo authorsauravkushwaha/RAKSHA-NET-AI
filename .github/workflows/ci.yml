@@ -105,56 +105,81 @@ jobs:
       - run: cd frontend && npm test
       - run: cd frontend && npm run build
 
-  firmware:
-    name: Firmware host-side compile + protocol tests
+  vehicle-schema:
+    name: Vehicle telemetry JSON-Schema + conformance contract
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: hardware/esp32-firmware/host-test/run.sh
-
-  firmware-esp32:
-    name: Firmware compiles for ESP32 target (arduino-esp32 ${{ matrix.core }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        core: ["2.0.17", "3.1.1"]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install arduino-cli
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR=/usr/local/bin sh
-          arduino-cli version
-      - name: Install ESP32 core + libraries
-        run: |
-          arduino-cli config init --overwrite
-          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          arduino-cli core update-index
-          arduino-cli core install esp32:esp32@${{ matrix.core }}
-          arduino-cli lib install "PubSubClient" "DHT sensor library" "Adafruit Unified Sensor" "BH1750"
-      - name: Compile raksha_node for esp32:esp32:esp32
-        run: |
-          # arduino-cli requires <folder>/<folder>.ino; stage the sketch under its own name
-          mkdir -p /tmp/sketch/raksha_node
-          cp hardware/esp32-firmware/raksha_node.ino hardware/esp32-firmware/raksha_protocol.h /tmp/sketch/raksha_node/
-          set +e
-          arduino-cli compile --fqbn esp32:esp32:esp32 --warnings more \
-            --build-property "compiler.cpp.extra_flags=-DWIFI_SSID=\"ci-lab\" -DWIFI_PASS=\"ci-only\" -DNODE_ID=\"gw-ci-001\" -DSITE_ID=\"wb-nh16-km112-113\"" \
-            --output-dir /tmp/fw /tmp/sketch/raksha_node 2>&1 | tee /tmp/compile.log
-          rc=${PIPESTATUS[0]}
-          set -e
-          if [ "$rc" != "0" ]; then
-            grep -E 'error|Error' /tmp/compile.log | head -8 | while read -r l; do echo "::error title=esp32 compile::${l}"; done
-            exit "$rc"
-          fi
-          ls -la /tmp/fw
-          grep -E 'Sketch uses|Global variables' /tmp/compile.log || true
-      - name: Keep the binary as evidence
-        uses: actions/upload-artifact@v4
+      - uses: actions/setup-python@v5
         with:
-          name: raksha_node-esp32-core-${{ matrix.core }}
-          path: /tmp/fw/*.bin
-          if-no-files-found: error
+          python-version: "3.11"
+      - name: Schema is well-formed and declares the contract
+        run: |
+          python3 - <<'PY'
+          import json
+          s = json.load(open("vehicle/spec/vehicle-telemetry.schema.json"))
+          assert s["type"] == "object", "schema must be an object"
+          req = set(s.get("required", []))
+          for k in ("sensor_code", "event_type", "raw_source", "meta"):
+              assert k in req, f"schema must require {k}"
+          assert "properties" in s and "meta" in s["properties"], "meta must be described"
+          print("schema OK:", s.get("$id") or s.get("title"))
+          PY
+      - name: jsonschema present? validate examples if so
+        run: |
+          pip install jsonschema >/dev/null 2>&1 || true
+          python3 - <<'PY'
+          import json, subprocess, sys
+          try:
+              import jsonschema  # noqa
+          except Exception:
+              print("jsonschema not installed; structural check above is sufficient")
+              sys.exit(0)
+          s = json.load(open("vehicle/spec/vehicle-telemetry.schema.json"))
+          # a minimal valid real event
+          ex = {"sensor_code":"VEH-CI-001","event_type":"speeding","raw_source":"real",
+                "observed_at":"2026-12-18T08:15:04Z","meta":{"method":"obd-can","calibration_ref":"CAL-X","source":"in-vehicle-sdk"}}
+          jsonschema.validate(ex, s)
+          print("jsonschema validation of example: OK")
+          PY
+
+  vehicle-sdk:
+    name: In-vehicle SDK — Python / C / TypeScript + cross-language conformance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: vehicle/sdk/typescript/package-lock.json
+      - name: C reference (header-only, ASan/UBSan)
+        run: |
+          cd vehicle/sdk/c
+          g++ -std=c++11 -Wall -Wextra -Werror -O2 -fsanitize=address,undefined \
+              -o /tmp/vehicle_protocol_test test_vehicle_protocol.cpp
+          /tmp/vehicle_protocol_test > /tmp/c_payloads.jsonl
+          echo "C emitted $(wc -l < /tmp/c_payloads.jsonl) payload(s)"
+      - name: Python reference (pytest + emit)
+        run: |
+          cd vehicle/sdk/python
+          pip install -q pytest
+          python -m pytest tests/ -q
+          python emit_samples.py 3 > /tmp/py_payloads.jsonl
+          echo "Python emitted $(wc -l < /tmp/py_payloads.jsonl) payload(s)"
+      - name: TypeScript reference (tsc + emit)
+        run: |
+          cd vehicle/sdk/typescript
+          [ -f package-lock.json ] && (npm ci || npm install) || npm install
+          ./node_modules/.bin/tsc -p tsconfig.json --noEmit
+          node dist/emit.js 3 > /tmp/ts_payloads.jsonl
+          echo "TypeScript emitted $(wc -l < /tmp/ts_payloads.jsonl) payload(s)"
+      - name: Cross-language conformance check
+        run: |
+          python3 vehicle/conformance/check.py /tmp/py_payloads.jsonl /tmp/c_payloads.jsonl /tmp/ts_payloads.jsonl
 
   stack-smoke:
     name: Build and boot the production stack (compose, TLS edge, Postgres, Redis)
@@ -227,3 +252,40 @@ jobs:
           ! grep -rInE '(SECRET_KEY|PASSWORD)\s*=\s*["'\''][^"'\'']{12,}' --exclude-dir=node_modules --exclude-dir=.venv . | grep -v '.env.example' | grep -v 'docs/' || (echo 'Possible secret found' && exit 1)
       - name: Provenance contract present
         run: grep -rn 'raw_source' backend/app/models/*.py | head -5
+
+  vehicle-conformance:
+    name: Conformance checker — accepts valid, rejects invalid
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Accepted — Python SDK sample payloads
+        run: |
+          cd vehicle/sdk/python
+          pip install -q pytest >/dev/null 2>&1 || true
+          python emit_samples.py 5 > /tmp/ok.jsonl
+          python3 ../../conformance/check.py /tmp/ok.jsonl
+      - name: Rejected — plate-like id, missing provenance, future clock
+        run: |
+          printf '%s\n' \
+            '{"sensor_code":"V1","event_type":"vehicle","raw_source":"real","observed_at":null,"meta":{"method":"obd-can","calibration_ref":"","source":"in-vehicle-sdk"},"vehicle_track_id":"WB12AB1234"}' \
+            '{"sensor_code":"VEH-X","event_type":"bogus","raw_source":"real","observed_at":"2026-12-18T08:15:04Z","meta":{"method":"obd-can","calibration_ref":"CAL-X","source":"in-vehicle-sdk"}}' \
+            > /tmp/bad.jsonl
+          if python3 vehicle/conformance/check.py /tmp/bad.jsonl; then
+            echo "FAIL: conformance checker accepted invalid payloads"; exit 1
+          fi
+          echo "conformance checker correctly rejected invalid payloads"
+
+  pilot-self-test:
+    name: One-site pilot tooling (API contract + safety-claim guard)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r backend/requirements-test.txt
+      - run: cd backend && python -m pytest tests/test_pilot.py -q

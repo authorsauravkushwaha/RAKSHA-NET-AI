@@ -14,8 +14,8 @@ CSV columns (header required):
   speed_kmh          measured speed (blank if not measured)
   heading_deg        optional
   lat, lng           optional
-  event_type         vehicle|speeding|braking|obstacle|weather|impact
-  method             radar-doppler|lidar|loop|video-homography|gps-probe   (how speed was measured)
+  event_type         vehicle|speeding|braking|harsh_braking|obstacle|weather|impact|near_miss|hazard
+  method             radar-doppler|lidar|loop|video-homography|gps-probe|obd-can|gps-imu   (how speed was measured)
   calibration_ref    identifier of the calibration record (docs/pilot-protocol.md §3)
 
 Usage:
@@ -34,8 +34,10 @@ import urllib.request
 from datetime import datetime, timezone
 
 VEHICLE_TYPES = {"car", "truck", "bus", "motorcycle", "auto", "bicycle", "unknown"}
-EVENT_TYPES = {"vehicle", "speeding", "braking", "obstacle", "weather", "impact"}
-METHODS = {"radar-doppler", "lidar", "loop", "video-homography", "gps-probe"}
+EVENT_TYPES = {"vehicle", "speeding", "braking", "harsh_braking", "obstacle",
+               "weather", "impact", "near_miss", "hazard"}
+METHODS = {"radar-doppler", "lidar", "loop", "video-homography", "gps-probe",
+           "obd-can", "gps-imu"}
 PLATE_LIKE = re.compile(r"^[A-Z]{2}[ -]?\d{1,2}[ -]?[A-Z]{1,3}[ -]?\d{3,4}$", re.I)  # Indian plate shape
 
 

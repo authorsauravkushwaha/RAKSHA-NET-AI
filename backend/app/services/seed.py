@@ -48,6 +48,10 @@ SENSORS = [
     ("CAM-WB-002", "Camera — SH60 junction", "camera", "WB-SH60-KM018-019", 22.2928, 87.3925),
     ("ENV-WB-002", "Environment station — SH60 junction", "environment", "WB-SH60-KM018-019", 22.2924, 87.3932),
     ("GW-WB-003", "Roadside gateway — Rural Rd 42", "gateway", "WB-R042-KM003-004", 22.4076, 87.4575),
+    # In-vehicle software onboard units (the car is now an edge node). Simulated demo fleet.
+    ("VEH-WB-001", "Demo car IVU — sedan", "vehicle", "WB-NH16-KM112-113", 22.3358, 87.3239),
+    ("VEH-WB-002", "Demo car IVU — truck", "vehicle", "WB-NH16-KM112-113", 22.3361, 87.3242),
+    ("VEH-WB-003", "Demo car IVU — bus", "vehicle", "WB-SH60-KM018-019", 22.2928, 87.3926),
 ]
 
 AMBULANCES = [
@@ -182,6 +186,41 @@ def seed_sample_events(db: Session, seg_map: dict[str, RoadSegment]) -> None:
     db.commit()
 
 
+def seed_vehicle_telemetry(db: Session, seg_map: dict[str, RoadSegment]) -> None:
+    """Give the demo in-vehicle fleet (sensor_type='vehicle') some recent, clearly
+    estimated telemetry so the 'installed in cars' story is demonstrable on first
+    load. This is SIMULATED onboard data — raw_source='estimated', never 'real',
+    and it carries meta.source='in-vehicle-sdk' so it is traceable to the SDK.
+    """
+    if db.query(TelemetryEvent).join(Sensor).filter(Sensor.sensor_type == "vehicle").count() > 0:
+        return
+    vehicles = db.query(Sensor).filter_by(sensor_type="vehicle").all()
+    if not vehicles:
+        return
+    now = datetime.now(timezone.utc)
+    tracks = ["tok-a1b2", "tok-c3d4", "tok-e5f6", "tok-9a8b"]
+    for i, v in enumerate(vehicles):
+        base = 55 + i * 12  # distinct cruising speeds per demo car
+        for j in range(4):
+            t = now - timedelta(minutes=6 * (j + 1))
+            observed = t.isoformat().replace("+00:00", "Z")
+            meta = json.dumps({
+                "method": "obd-can", "calibration_ref": "CAL-DEMO",
+                "source": "in-vehicle-sdk", "vehicle_id": f"veh-anon-{v.code[-3:].lower()}",
+                "trip_id": tracks[i % len(tracks)],
+            })
+            db.add(TelemetryEvent(
+                sensor_id=v.id, road_segment_id=v.road_segment_id,
+                vehicle_track_id=tracks[(i + j) % len(tracks)],
+                vehicle_type="car" if "sedan" in v.name.lower() or "truck" in v.name.lower() else "unknown",
+                speed_kmh=float(base + (j % 3) * 4), heading_deg=90.0,
+                lat=v.lat, lng=v.lng, event_type="vehicle",
+                raw_source="estimated", observed_at=t, meta=meta,
+                created_at=t,
+            ))
+    db.commit()
+
+
 def seed_all(db: Session) -> None:
     """Full DEMO dataset: known-password accounts + simulated roads/resources/events.
     Never call this in production — main.py gates it on `seed_demo_data`."""
@@ -189,3 +228,4 @@ def seed_all(db: Session) -> None:
     seg_map = seed_roads_sensors(db)
     seed_resources(db)
     seed_sample_events(db, seg_map)
+    seed_vehicle_telemetry(db, seg_map)

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raksha-net.dev/spec/vehicle-telemetry.json",
+  "title": "RakshaNet Vehicle Telemetry Event",
+  "description": "Portable contract emitted by the in-vehicle software agent (RakshaNet IVU) on any car compute platform. Language-agnostic: the Python, C and TypeScript reference SDKs, and any OEM port, all emit this shape. The cloud backend accepts it at POST /api/v1/telemetry.",
+  "type": "object",
+  "required": ["sensor_code", "event_type", "raw_source", "meta"],
+  "description_required_note": "Either 'observed_at' (producer timestamp) OR 'clock_unsynced':true must be present. raw_source=real REQUIRES observed_at.",
+  "properties": {
+    "sensor_code": {
+      "type": "string",
+      "minLength": 2,
+      "description": "Onboard-unit id, registered in the backend as a real (is_simulated=false) sensor of type 'vehicle'."
+    },
+    "vehicle_track_id": {
+      "type": ["string", "null"],
+      "description": "Anonymous per-trip token. NEVER a number plate or VIN."
+    },
+    "vehicle_type": {
+      "type": "string",
+      "enum": ["car", "truck", "bus", "motorcycle", "auto", "bicycle", "unknown"]
+    },
+    "speed_kmh": { "type": ["number", "null"], "minimum": 0, "maximum": 350 },
+    "heading_deg": { "type": ["number", "null"], "minimum": 0, "maximum": 360 },
+    "lat": { "type": ["number", "null"], "minimum": -90, "maximum": 90 },
+    "lng": { "type": ["number", "null"], "minimum": -180, "maximum": 180 },
+    "event_type": {
+      "type": "string",
+      "enum": ["vehicle", "speeding", "braking", "harsh_braking", "obstacle", "weather", "impact", "near_miss", "hazard"]
+    },
+    "raw_source": {
+      "type": "string",
+      "enum": ["real", "simulated", "uploaded", "estimated"]
+    },
+    "observed_at": { "type": "string", "format": "date-time", "description": "Producer timestamp (vehicle clock / GNSS). UTC, ISO-8601." },
+    "meta": {
+      "type": "object",
+      "description": "Provenance + vehicle enrichment. Never carries plate, VIN, face or identity.",
+      "properties": {
+        "method": { "type": "string", "enum": ["obd-can", "gps-imu", "gps-probe", "lidar", "radar-doppler", "loop", "video-homography"] },
+        "calibration_ref": { "type": "string", "description": "CAL-YYYY-MM-NNN id of the calibration record (pilot-protocol §3)." },
+        "vehicle_id": { "type": "string", "description": "Stable anonymous vehicle id (hashed/VIN-derived token), not the plate." },
+        "trip_id": { "type": "string" },
+        "accel_g": { "type": ["number", "null"] },
+        "source": { "type": "string", "description": "Always 'in-vehicle-sdk' for agent-emitted events." }
+      },
+      "required": ["method", "calibration_ref", "source"]
+    }
+  },
+  "additionalProperties": true
+}

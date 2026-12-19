@@ -21,7 +21,7 @@ Access · correction · erasure · withdrawal of consent · nomination (India: v
 
 ## Deployer obligations
 - Publish a privacy notice naming purpose, retention, contact.
-- Signage near roadside units (see hardware/safety-notes.md) describing monitoring (NOT impersonating official signage).
+- Signage near roadside units describing monitoring (NOT impersonating official signage).
 - Breach notification procedure per jurisdiction (India: Data Protection Board rules as notified).
 - DPIA before pilot; independent ethics review for crash-adjacent research use.
 

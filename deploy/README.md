@@ -20,8 +20,9 @@ CI job **"Build and boot the production stack"** builds both images on every PR,
 Postgres + Redis + backend + TLS edge with a self-signed certificate, and asserts: health through
 HTTPS, HSTS/CSP/XFO headers, HTTP→HTTPS redirect, dashboard served, demo accounts absent,
 bootstrap admin login, Alembic-owned schema, demo reset refused, WebSocket upgrade through nginx,
-edge rate limiting. Job **"Firmware compiles for ESP32 target"** compiles the sketch for
-`esp32:esp32:esp32` on arduino-esp32 2.0.17 and 3.1.1 and uploads the `.bin` as an artifact.
+edge rate limiting. Job **"In-vehicle SDK"** builds and tests the Python, C, and TypeScript
+reference SDKs and runs the cross-language conformance checker (`vehicle/conformance/check.py`);
+job **"Vehicle telemetry JSON-Schema"** validates the language-agnostic contract.
 
 ## Steps
 

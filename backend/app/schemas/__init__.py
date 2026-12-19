@@ -75,7 +75,7 @@ class RoadSegmentCreate(BaseModel):
 class SensorCreate(BaseModel):
     code: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9\-]+$")
     name: str = Field(min_length=3, max_length=255)
-    sensor_type: Literal["camera", "radar", "environment", "gps", "gateway"]
+    sensor_type: Literal["camera", "radar", "environment", "gps", "gateway", "vehicle"]
     road_segment_id: str | None = None
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
@@ -94,7 +94,8 @@ class TelemetryIngest(BaseModel):
     heading_deg: float | None = Field(default=None, ge=0, le=360)
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
-    event_type: Literal["vehicle", "speeding", "braking", "obstacle", "weather", "impact"] = "vehicle"
+    event_type: Literal["vehicle", "speeding", "braking", "harsh_braking", "obstacle",
+                        "weather", "impact", "near_miss", "hazard"] = "vehicle"
     raw_source: Literal["real", "simulated", "uploaded", "estimated"] = "simulated"
 
 

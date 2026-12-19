@@ -1,5 +1,5 @@
 import { useApi } from '../../lib/hooks';
-import { ErrorBanner, Loading, PageHeader, Panel, StatCard, SimulatedTag } from '../../components/ui';
+import { Badge, ErrorBanner, Loading, PageHeader, Panel, StatCard, SimulatedTag } from '../../components/ui';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 const CHART_TOOLTIP = { backgroundColor: '#131f38', border: '1px solid #22314f', borderRadius: 8, fontSize: 11, color: '#dbe4f5' } as const;
@@ -10,6 +10,13 @@ export default function Analytics() {
   const { data: nm } = useApi<{ by_day: { day: string; count: number }[]; by_type: Record<string, number>; by_severity: Record<string, number> }>('/analytics/near-miss-trends?days=30');
   const { data: inc } = useApi<{ by_day: { day: string; count: number }[]; by_state: Record<string, number> }>('/analytics/incident-trends?days=30');
   const { data: perf } = useApi<Record<string, number | null | string>>('/analytics/response-performance?days=90');
+  // Honesty ledger: proves (or disproves) that any FIELD data exists. A pilot
+  // (scripts/pilot/run_pilot.py) is the only thing that flips field_data_present.
+  const { data: prov } = useApi<{
+    field_data_present: boolean; window_days: number;
+    telemetry: { by_source: Record<string, number>; measured: number; simulated_or_estimated: number };
+    note: string;
+  }>('/analytics/provenance?days=30');
 
   const typeData = Object.entries(nm?.by_type ?? {}).map(([name, value]) => ({ name, value }));
   const stateData = Object.entries(inc?.by_state ?? {}).map(([name, value]) => ({ name, value }));
@@ -29,6 +36,23 @@ export default function Analytics() {
           <StatCard label="False alarms · 30d" value={String(overview.false_alarms_window)} sub="audit-preserved" />
         </div>
       )}
+
+      <Panel title="Field data & pilot readiness" className="mt-4">
+        <div className="flex flex-wrap items-center gap-3 text-[11px]">
+          <Badge className={prov?.field_data_present
+            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+            : 'border-red-500/40 bg-red-500/10 text-red-300'}>
+            {prov?.field_data_present ? 'FIELD DATA PRESENT' : 'ZERO FIELD DATA'}
+          </Badge>
+          <span className="text-inkdim">measured telemetry rows · 30d: <span className="font-mono font-bold text-ink">{prov?.telemetry.measured ?? 0}</span></span>
+          <span className="text-inkdim">simulated / estimated: <span className="font-mono font-bold text-ink">{prov?.telemetry.simulated_or_estimated ?? 0}</span></span>
+        </div>
+        <p className="mt-2 text-[10px] text-inkdim">{prov?.note}</p>
+        <p className="mt-1 text-[10px] text-amber-300/90">
+          Until a site pilot runs (scripts/pilot/run_pilot.py, per docs/pilot-protocol.md), this deployment
+          describes the simulation only. No crash- or casualty-reduction claim is possible.
+        </p>
+      </Panel>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
         <Panel title="Near-miss frequency by day">
