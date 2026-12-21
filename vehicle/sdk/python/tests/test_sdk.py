@@ -97,19 +97,71 @@ def test_agent_run_once_ingests_and_flushes():
     assert p["event_type"] in ALLOWED_EVENT_TYPES
 
 
-def test_agent_offline_store_and_forward():
-    cfg = VehicleConfig(sensor_code="VEH-TEST", signal_source="simulated",
-                        calibration_ref="CAL-2026-12-001")
-    # transport fails the first 6 sends (3 run_once cycles issue 1+2+3 = 6 sends),
-    # then accepts — exercising store-and-forward buffering, then drain.
-    fake = FakeTransport(fail_until=6)
+def test_agent_offline_store_and_forward(monkeypatch):
+    from vehicle_sdk import agent as agent_module
+
+    cfg = VehicleConfig(sensor_code="VEH-TEST", signal_source="simulated")
+    fake = FakeTransport(fail_until=1)
     agent = VehicleAgent(config=cfg, transport=fake)
-    for _ in range(3):
-        agent.run_once()
-    assert len(agent.queue) == 3          # buffered while backend is down
-    agent.run_once()                       # 4th cycle: transport up -> flush drains
+    now = [10.0]
+    monkeypatch.setattr(agent_module.time, "monotonic", lambda: now[0])
+    first = agent.run_once()
+    second = agent.run_once()
+    assert fake._calls == 1
+    assert len(agent.queue) == 2
+    now[0] = 11.0
+    assert agent.flush() == 2
     assert len(agent.queue) == 0
-    assert len(fake.sent) == 4
+    assert fake.sent == [first, second]
+
+
+def test_network_failure_never_removes_pending_observation():
+    q = OfflineQueue()
+    q.push({"i": 1})
+    assert q.drain(lambda _: (0, None)) == 0
+    assert len(q) == 1
+    assert q.drain(lambda _: (201, None)) == 1
+    assert len(q) == 0
+
+
+def test_rejected_observation_does_not_block_queue():
+    q = OfflineQueue()
+    q.push({"i": 1})
+    q.push({"i": 2})
+    assert q.drain(lambda doc: (422 if doc["i"] == 1 else 201, None)) == 1
+    assert len(q) == 0
+    assert q.rejected == 1
+
+
+def test_vehicle_secret_requires_secure_transport_and_privacy():
+    from vehicle_sdk import HttpsTransport
+
+    with pytest.raises(ValueError, match="HTTPS"):
+        HttpsTransport("http://example.test/api/v1", "", device_secret="secret")
+    with pytest.raises(ValueError, match="privacy"):
+        VehicleAgent(VehicleConfig(device_secret="secret", privacy_mode=False))
+    with pytest.raises(ValueError, match="OEM signal adapter"):
+        VehicleAgent(VehicleConfig(signal_source="obd_can"))
+    with pytest.raises(ValueError, match="Unsupported signal source"):
+        VehicleAgent(VehicleConfig(signal_source="unexpected"))
+
+
+def test_credential_uses_device_header_and_refuses_redirect(monkeypatch):
+    import io
+    import urllib.error
+    from vehicle_sdk import HttpsTransport
+
+    transport = HttpsTransport("https://example.test/api/v1", "", device_secret="test-credential")
+
+    def deny(req, timeout):
+        assert req.get_header("X-device-secret") == "test-credential"
+        assert req.get_header("Authorization") is None
+        raise urllib.error.HTTPError(req.full_url, 307, "redirect", {"Location": "https://other.test"}, io.BytesIO())
+
+    monkeypatch.setattr(transport.opener, "open", deny)
+    assert transport.send({"speed_kmh": 10})[0] == 307
+    handler = next(item for item in transport.opener.handlers if hasattr(item, "redirect_request"))
+    assert handler.redirect_request(None, None, 307, "redirect", {}, "https://other.test") is None
 
 
 def test_offline_queue_drops_oldest_when_full():
@@ -142,3 +194,29 @@ def test_sdk_emits_spec_shaped_json():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+def test_non_simulated_scoped_adapter_stays_estimated_and_private():
+    from vehicle_sdk import ObdCanSource, VehicleState
+
+    source = ObdCanSource(lambda: VehicleState(speed_kmh=23, lat=22, lng=87,
+                                              observed_at="2026-12-18T08:15:04Z"))
+    cfg = VehicleConfig(signal_source="obd_can", device_secret="test-secret",
+                        backend_url="https://example.test/api/v1", calibration_ref="CAL-1")
+    agent = VehicleAgent(cfg, source=source, transport=FakeTransport())
+    payload = agent.run_once()
+    assert payload["raw_source"] == "estimated"
+    assert payload["lat"] is None and payload["lng"] is None
+    assert payload["meta"]["vehicle_id"] == payload["vehicle_track_id"]
+    assert "test-secret" not in repr(cfg)
+
+
+def test_credential_can_be_loaded_from_a_file(tmp_path, monkeypatch):
+    path = tmp_path / "credential"
+    path.write_text("test-secret\n")
+    monkeypatch.delenv("RAKSHA_DEVICE_SECRET", raising=False)
+    monkeypatch.setenv("RAKSHA_DEVICE_SECRET_FILE", str(path))
+    assert VehicleConfig.from_env().device_secret == "test-secret"
+    monkeypatch.setenv("RAKSHA_DEVICE_SECRET", "ambiguous")
+    with pytest.raises(ValueError, match="not both"):
+        VehicleConfig.from_env()

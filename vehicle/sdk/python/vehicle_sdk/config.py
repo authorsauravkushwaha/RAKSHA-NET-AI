@@ -1,14 +1,14 @@
 """Configuration for the in-vehicle agent.
 
-All values come from the environment (a provisioned vehicle gets these at install
-time via scripts/vehicle/provision_vehicle.sh) or an explicit dict. No secrets are
-hardcoded; the device token is delivered at provisioning and stored in the car's
-secure element / TPM, never in source.
+Values come from the environment or explicit overrides. Enrollment creates a
+separate vehicle-scoped credential; a deployment can inject it via a credential
+file. Operator bearer credentials are only for legacy compatibility.
 """
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 
@@ -23,7 +23,8 @@ class VehicleConfig:
 
     # Backend connection
     backend_url: str = "http://localhost:8000/api/v1"
-    token: str = ""
+    token: str = field(default="", repr=False)
+    device_secret: str = field(default="", repr=False)
     transport: str = "https"  # https | mqtt
     mqtt_host: str = "127.0.0.1"
     mqtt_port: int = 1883
@@ -62,6 +63,7 @@ class VehicleConfig:
             vehicle_id=env("RAKSHA_VEHICLE_ID", cls.vehicle_id),
             backend_url=env("RAKSHA_BACKEND", cls.backend_url),
             token=env("RAKSHA_TOKEN", cls.token),
+            device_secret=env("RAKSHA_DEVICE_SECRET", ""),
             transport=env("RAKSHA_TRANSPORT", cls.transport),
             mqtt_host=env("RAKSHA_MQTT_HOST", cls.mqtt_host),
             mqtt_port=env("RAKSHA_MQTT_PORT", cls.mqtt_port),
@@ -72,6 +74,13 @@ class VehicleConfig:
             speed_limit_kmh=env("RAKSHA_SPEED_LIMIT_KMH", cls.speed_limit_kmh),
             privacy_mode=env("RAKSHA_PRIVACY_MODE", cls.privacy_mode),
         )
+        secret_file = os.getenv("RAKSHA_DEVICE_SECRET_FILE")
+        if secret_file:
+            if cfg.device_secret:
+                raise ValueError("Configure the device credential via either file or environment, not both")
+            cfg.device_secret = Path(secret_file).read_text(encoding="utf-8").strip()
+            if not cfg.device_secret:
+                raise ValueError("Device credential file is empty")
         for k, v in overrides.items():
             setattr(cfg, k, v)
         return cfg

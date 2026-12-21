@@ -6,7 +6,6 @@ Nothing secret is hardcoded. See `.env.example` at the repository root.
 """
 from __future__ import annotations
 
-import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -175,10 +174,14 @@ class Settings(BaseSettings):
             problems.append("OTP_WEBHOOK_URL must be https:// in production")
         if self.rate_limit_per_minute <= 0:
             problems.append("RATE_LIMIT_PER_MINUTE is disabled")
-        if self.seed_demo_data and os.environ.get("SEED_DEMO_DATA", "").lower() not in ("1", "true", "yes"):
-            # default True must not leak into production silently; require an explicit opt-in
-            problems.append("SEED_DEMO_DATA would create demo accounts with public passwords; "
-                            "set SEED_DEMO_DATA=false (or explicitly true for a throwaway demo DB)")
+        if self.seed_demo_data:
+            problems.append("Production requires SEED_DEMO_DATA=false")
+        if self.otp_provider not in {"log", "webhook", "msg91", "twilio"}:
+            problems.append("Unknown OTP_PROVIDER")
+        if self.otp_provider == "twilio" and (":" not in self.otp_api_key or not self.otp_sender_id):
+            problems.append("Twilio requires account credentials and a provider-approved OTP_SENDER_ID")
+        if self.otp_provider == "msg91" and not self.otp_template_id:
+            problems.append("MSG91 requires OTP_TEMPLATE_ID")
         if not self.seed_demo_data and not (self.bootstrap_admin_email and self.bootstrap_admin_password):
             problems.append("No demo data and no BOOTSTRAP_ADMIN_EMAIL/BOOTSTRAP_ADMIN_PASSWORD — nobody could log in")
         return problems

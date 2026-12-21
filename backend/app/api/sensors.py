@@ -12,7 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import client_ip, require_permission
+from app.api.deps import bearer, client_ip, get_current_user, require_permission
+from app.core.roles import has_permission
 from app.core.database import get_db
 from app.models import RoadSegment, Sensor, SensorHeartbeat, TelemetryEvent
 from app.services import cassandra_store
@@ -56,7 +57,8 @@ def provision_device_credential(sensor_id: str, request: Request, rotate: bool =
     database leak cannot be replayed against the telemetry endpoint. Once a
     sensor has a credential, posts that name it must present
     ``X-Device-Secret`` — this binds the payload to the physical device rather
-    than to a human operator's token alone (audit item 82).
+    than to a human operator's token alone. Vehicle devices can report without
+    a human token, but cannot attest real telemetry or manage the registry.
     """
     s = db.query(Sensor).filter_by(id=sensor_id).first()
     if not s:
@@ -104,17 +106,31 @@ class HeartbeatIn(BaseModel):
     metrics: dict = Field(default_factory=dict)  # free-form: queued, failed_publish, raw_source_default, ...
 
 
+def _has_device_secret(request: Request, sensor: Sensor | None) -> bool:
+    presented = request.headers.get("x-device-secret", "")
+    return bool(presented and sensor and sensor.device_secret_hash and hmac.compare_digest(
+        hashlib.sha256(presented.encode()).hexdigest(), sensor.device_secret_hash,
+    ))
+
+
+def _reporter(request: Request, sensor: Sensor | None, db: Session, credentials):
+    if credentials is None and request.headers.get("x-device-secret") is not None:
+        if not _has_device_secret(request, sensor) or sensor.sensor_type != "vehicle":
+            raise HTTPException(403, "Invalid vehicle credential")
+        return None
+    user = get_current_user(credentials, db)
+    if not has_permission(user.role.name if user.role else "", "sensors:write"):
+        raise HTTPException(403, "Missing sensors:write permission")
+    return user
+
+
 @router.post("/sensors/heartbeat", status_code=202)
 def sensor_heartbeat(body: HeartbeatIn, request: Request, db: Session = Depends(get_db),
-                     user=Depends(require_permission("sensors:write"))):
-    """In-vehicle agent (and any edge node) liveness report.
-
-    The agent identifies itself by `sensor_code` in the metrics envelope so a fleet
-    of cars can report without per-device auth ceremony; the device token already
-    authenticates the request. Missing/invalid sensor_code is a soft 422.
-    """
+                     credentials=Depends(bearer)):
+    """Update the named sensor using operator or vehicle-scoped credentials."""
     sensor_code = (body.metrics or {}).get("sensor_code") or (body.metrics or {}).get("node_id")
-    s = db.query(Sensor).filter_by(code=sensor_code).first() if sensor_code else None
+    s = db.query(Sensor).filter_by(code=sensor_code).first() if isinstance(sensor_code, str) else None
+    _reporter(request, s, db, credentials)
     if not s:
         raise HTTPException(422, {"detail": "heartbeat needs metrics.sensor_code of a registered sensor"})
     s.status = body.status if body.status in ("online", "degraded", "offline") else "online"
@@ -126,17 +142,19 @@ def sensor_heartbeat(body: HeartbeatIn, request: Request, db: Session = Depends(
 
 @router.post("/telemetry", status_code=201)
 def ingest_telemetry(body: TelemetryIngest, request: Request, db: Session = Depends(get_db),
-                     user=Depends(require_permission("sensors:write"))):
+                     credentials=Depends(bearer)):
     sensor = db.query(Sensor).filter_by(code=body.sensor_code).first() if body.sensor_code else None
+    user = _reporter(request, sensor, db, credentials)
     if body.sensor_code and not sensor:
         raise HTTPException(404, f"Sensor {body.sensor_code} is not registered")
-    if sensor is not None and sensor.device_secret_hash:
-        presented = request.headers.get("x-device-secret", "")
-        digest = hashlib.sha256(presented.encode()).hexdigest() if presented else ""
-        if not presented or not hmac.compare_digest(digest, sensor.device_secret_hash):
-            raise HTTPException(403, "Device credential missing or invalid for this sensor_code. "
-                                     "Send X-Device-Secret (provisioned via "
-                                     "/sensors/{id}/device-credential).")
+    if sensor is not None and sensor.device_secret_hash and not _has_device_secret(request, sensor):
+        raise HTTPException(403, "Device credential missing or invalid for this sensor_code.")
+    if user is None:
+        expected_source = "simulated" if sensor.is_simulated else "estimated"
+        if body.raw_source != expected_source:
+            raise HTTPException(403, f"Vehicle credential may only report {expected_source} telemetry")
+        if body.road_segment_id or body.road_segment_code:
+            raise HTTPException(403, "Vehicle credential may not override its registered road segment")
     segment_id = body.road_segment_id
     if body.road_segment_code:
         seg = db.query(RoadSegment).filter_by(code=body.road_segment_code).first()

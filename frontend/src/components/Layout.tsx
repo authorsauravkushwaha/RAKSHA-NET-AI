@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { SimulatedTag } from './ui';
@@ -18,7 +18,12 @@ interface NavItem { to: string; label: string; icon: string; roles?: RoleName[] 
 interface NavGroup { title: string; items: NavItem[] }
 
 const NAV: NavGroup[] = [
-  { title: 'Command', items: [
+  { title: 'Vehicle Integration', items: [
+    { to: '/authority/vehicle-pilot', label: 'Vehicle Pilot', icon: '◇', roles: ['SYSTEM_ADMIN', 'AUTHORITY', 'DISPATCHER'] },
+  ]},
+  { title: 'Road Operations', items: [
+    { to: '/odisha-safety', label: 'Odisha Safety Map', icon: '◎' },
+    { to: '/authority/field-reports', label: 'Field Report Review', icon: '◇', roles: ['SYSTEM_ADMIN', 'AUTHORITY'] },
     { to: '/authority/overview', label: 'Executive Overview', icon: '◧' },
     { to: '/authority/monitor', label: 'Live Monitoring', icon: '◉' },
     { to: '/authority/map', label: 'Road Risk Map', icon: '🗺' },
@@ -122,7 +127,6 @@ function GlobalSearch() {
 
 export default function Layout() {
   const { user, logout, hasRole } = useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
   const [open, setOpen] = useState(false);
   useEffect(() => { setOpen(false); }, [location.pathname]);
@@ -165,11 +169,11 @@ export default function Layout() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 items-center justify-between gap-3 border-b border-edge bg-panel/80 px-3 backdrop-blur lg:px-5">
-          <button className="rounded-md border border-edge p-1.5 text-inkdim hover:text-ink lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu">☰</button>
+          <button className="rounded-md border border-edge p-1.5 text-inkdim hover:text-ink lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu" aria-expanded={open}>☰</button>
           <GlobalSearch />
           <div className="hidden min-w-0 items-center gap-3 md:flex">
-            <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" /></span>
-            <p className="truncate text-[10px] uppercase tracking-[0.2em] text-inkdim">NH-16 · SH-60 · RR-42 corridor — monitored (demo)</p>
+            <span className="h-2 w-2 rounded-full bg-amber-400" aria-hidden />
+            <p className="truncate text-[10px] uppercase tracking-[0.2em] text-inkdim">Demonstration workspace</p>
           </div>
           <div className="flex items-center gap-3">
             <div className="text-right leading-tight">

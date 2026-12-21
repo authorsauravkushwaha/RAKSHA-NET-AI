@@ -2,18 +2,22 @@
 from __future__ import annotations
 
 import logging
+import os
+from pathlib import Path
 
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.staticfiles import StaticFiles
 
 from app.core.config import get_settings
 from app.middleware import GlobalRateLimitMiddleware, RequestIdMiddleware, SecurityHeadersMiddleware
 from app.core.database import Base, SessionLocal, engine
-from app.api import (admin, ambulances, analytics, auth, emergency, evidence, hospitals,
+from app.api import (admin, ambulances, analytics, auth, emergency, evidence, field_reports, hospitals,
                      incidents, near_miss, risk, roads, search, sensors, simulation,
                      alerts, users, ws)
 from app.services.seed import bootstrap_admin, seed_all, seed_roles
@@ -21,6 +25,8 @@ from app.services.seed import bootstrap_admin, seed_all, seed_roles
 settings = get_settings()
 logging.basicConfig(level=settings.log_level,
                     format="%(asctime)s %(levelname)s %(name)s %(message)s")
+# Provider request URLs can contain destination numbers and codes.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("rakshanet")
 settings.validate_production()
 
@@ -98,14 +104,35 @@ async def unhandled_handler(request: Request, exc: Exception):
 API_PREFIX = "/api/v1"
 for module in (auth, roads, sensors, risk, near_miss, incidents, ambulances,
                hospitals, emergency, analytics, simulation, alerts, users, admin,
-               search, evidence, ws):
+               search, evidence, field_reports, ws):
     app.include_router(module.router, prefix=API_PREFIX)
 
 
-@app.get("/")
-def root():
-    return {"service": settings.app_name,
-            "docs": "/api/docs",
-            "health": f"{API_PREFIX}/health",
-            "openapi": "/api/v1/openapi.json",
-            "mode": "demonstration — all sample data is simulated"}
+class FrontendFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        # An unknown API path must stay a JSON 404, not become a frontend route.
+        if path == "api" or path.startswith("api/"):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code != 404 or Path(path).suffix or path.startswith("assets/"):
+                raise
+            if "text/html" not in dict(scope.get("headers", [])).get(b"accept", b"").decode():
+                raise
+            return FileResponse(Path(self.directory) / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+frontend_dist = os.getenv("FRONTEND_DIST")
+if frontend_dist:
+    if not (Path(frontend_dist) / "index.html").is_file():
+        raise RuntimeError("FRONTEND_DIST does not contain a built index.html")
+    app.mount("/", FrontendFiles(directory=frontend_dist, html=True), name="frontend")
+else:
+    @app.get("/")
+    def root():
+        return {"service": settings.app_name,
+                "docs": "/api/docs",
+                "health": f"{API_PREFIX}/health",
+                "openapi": "/api/v1/openapi.json",
+                "mode": "demonstration — all sample data is simulated"}

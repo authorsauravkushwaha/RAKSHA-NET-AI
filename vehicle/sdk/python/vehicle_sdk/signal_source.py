@@ -28,6 +28,10 @@ class VehicleState:
     observed_at: str | None = None        # ISO-8601 UTC; None => agent stamps
 
 
+class SignalUnavailable(Exception):
+    """Recoverable provider outage or unavailable observation."""
+
+
 class SignalSource(abc.ABC):
     @abc.abstractmethod
     def read(self) -> VehicleState:

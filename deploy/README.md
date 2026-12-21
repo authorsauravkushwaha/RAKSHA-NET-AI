@@ -69,3 +69,36 @@ Redis holds only ephemeral state (sessions, OTP, rate windows) — losing it log
 Mongo / Cassandra / Elasticsearch / Neo4j are **not** part of this stack. They remain available for
 experimentation in the root `docker-compose.yml` under `--profile extended`; the application treats
 each as disabled when its URL is empty.
+
+### Enable live driver SMS sign-in
+
+Use a fresh production database with `SEED_DEMO_DATA=false`. Assign real staff
+accounts separately; driver SMS sign-in does not grant moderation access.
+Configure one delivery provider using server-side deployment secrets:
+
+- **MSG91 (India):** `OTP_PROVIDER=msg91`, `OTP_API_KEY` (provider auth key),
+  and `OTP_TEMPLATE_ID` (approved OTP template). Confirm the registered sender
+  and any required India DLT entity/header/template with the provider.
+- **Twilio:** `OTP_PROVIDER=twilio`, `OTP_API_KEY` as account SID and auth token
+  separated by a colon, and `OTP_SENDER_ID` as an SMS sender approved for the
+  destination. A personal SIM number is not automatically an approved sender.
+- **Webhook:** `OTP_PROVIDER=webhook`, `OTP_WEBHOOK_URL` (HTTPS) and a server-side
+  `OTP_API_KEY` if required by the gateway.
+
+Keep credentials out of Git, chat, and browser bundles. Each SMS goes to the
+signing-in driver's phone (not the operator's number). After provider approval,
+verify delivery and code reuse rejection with a consenting test recipient before
+opening signup. Provider acceptance is not proof of handset delivery. Never open
+real reporting until staff moderation, retention, and abuse monitoring are in place.
+
+### Render: one public site for the driver UI and API
+
+Use a Docker Web Service with the repository root as the build context and the
+**root `Dockerfile`** (not `backend/Dockerfile`). It serves the built React UI and
+FastAPI on the same HTTPS origin, automatically migrates the configured database
+on startup, and uses Render's `PORT`. Remove any custom Start/Docker Command
+that overrides this default. Set the health check path to `/api/v1/health`.
+Keep environment secrets in Render. Use production PostgreSQL and Redis and do
+not reuse a disposable SQLite database or enable demo data. Configure MSG91 as
+above. After deploying the commit, visit `/login` and `/odisha-safety`; the API
+remains under `/api/v1`. A successful deployment is not proof of SMS delivery.

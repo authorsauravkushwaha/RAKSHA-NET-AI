@@ -14,7 +14,7 @@ function renderLogin() {
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<Login />} />
-          <Route path="/authority/overview" element={<p>overview-page</p>} />
+          <Route path="/authority/vehicle-pilot" element={<p>vehicle-pilot-page</p>} />
         </Routes>
       </AuthProvider>
     </MemoryRouter>,
@@ -24,15 +24,17 @@ function renderLogin() {
 describe('Login page', () => {
   beforeEach(() => { mockFetch.mockReset(); localStorage.clear(); });
 
-  it('renders the demo accounts and disclaimer', async () => {
+  it('defaults to driver SMS without displaying demo credentials', async () => {
     renderLogin();
     expect((await screen.findAllByText(/RAKSHA-NET/i)).length).toBeGreaterThan(0);
     expect(screen.getByText(/never contacts real emergency services/i)).toBeInTheDocument();
-    expect(screen.getByText('authority@raksha-net.demo')).toBeInTheDocument();
+    expect(screen.getByLabelText('Mobile number')).toHaveValue('');
+    expect(screen.queryByText('authority@raksha-net.demo')).not.toBeInTheDocument();
   });
 
   it('validates required fields (native required attributes)', async () => {
     renderLogin();
+    await userEvent.click(screen.getByRole('tab', { name: 'Staff password' }));
     const button = await screen.findByRole('button', { name: /enter control centre/i });
     expect(button).toBeEnabled();
     expect(screen.getByLabelText(/email/i)).toBeRequired();
@@ -53,8 +55,11 @@ describe('Login page', () => {
     });
     renderLogin();
     const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'Staff password' }));
+    await user.type(screen.getByLabelText(/^email$/i), 'staff@example.org');
+    await user.type(screen.getByLabelText(/^password$/i), 'test-password');
     await user.click(await screen.findByRole('button', { name: /enter control centre/i }));
-    await waitFor(() => expect(screen.getByText('overview-page')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('vehicle-pilot-page')).toBeInTheDocument());
   });
 
   it('shows API error message on bad credentials', async () => {
@@ -65,6 +70,9 @@ describe('Login page', () => {
     });
     renderLogin();
     const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'Staff password' }));
+    await user.type(screen.getByLabelText(/^email$/i), 'staff@example.org');
+    await user.type(screen.getByLabelText(/^password$/i), 'test-password');
     await user.click(await screen.findByRole('button', { name: /enter control centre/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password');
   });

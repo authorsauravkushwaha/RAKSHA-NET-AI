@@ -5,7 +5,10 @@ cd "$(dirname "$0")/.."
 
 echo "==> RAKSHA-NET AI setup"
 command -v python3 >/dev/null || { echo "python3 >= 3.11 required"; exit 1; }
-command -v node >/dev/null || { echo "node >= 18 required"; exit 1; }
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit((major === 22 && minor >= 13) || major === 24 || major >= 26 ? 0 : 1)' || {
+  echo "Node 24 LTS recommended (also supports 22.13+ on Node 22 or Node 26+)." >&2
+  exit 1
+}
 
 if [ ! -f .env ]; then
   cp .env.example .env
@@ -29,6 +32,6 @@ fi
 cd ..
 
 echo "==> Frontend dependencies"
-cd frontend && npm install && cd ..
+cd frontend && npm ci && cd ..
 
 echo "==> Done. Start with: ./scripts/run-demo.sh"

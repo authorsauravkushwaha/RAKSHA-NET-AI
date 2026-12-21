@@ -60,15 +60,15 @@ if errorlevel 1 (
 )
 where node >nul 2>&1
 if errorlevel 1 (
-    echo [ERROR] Node.js 18+ was not found on this PC.
+    echo [ERROR] Node.js was not found on this PC.
     echo         Install it from https://nodejs.org/ and run this file again.
     echo.
     pause
     exit /b 1
 )
-node -e "process.exit(Number(process.versions.node.split('.')[0]) >= 18 ? 0 : 1)" >nul 2>&1
+node -e "const [m,n]=process.versions.node.split('.').map(Number);process.exit((m===22 ? n>=13 : m===24 ? true : m>=26) ? 0 : 1)" >nul 2>&1
 if errorlevel 1 (
-    echo [ERROR] Node.js 18 or newer is required. Found:
+    echo [ERROR] Node.js 24 LTS is recommended (also supports Node 22.13+ or 26+). Found:
     node --version
     echo.
     pause
@@ -135,12 +135,12 @@ echo.
 rem ---------------- [4/4] frontend dependencies ----------------
 echo [4/4] Checking frontend dependencies ...
 if exist "frontend\node_modules" goto :fe_ok
-echo       First run: running npm install - please wait a few minutes ...
+echo       First run: running npm ci - please wait a few minutes ...
 pushd frontend
-call npm install
+call npm ci
 if errorlevel 1 (
     popd
-    echo [ERROR] npm install failed - see the messages above.
+    echo [ERROR] npm ci failed - see the messages above.
     echo.
     pause
     exit /b 1
@@ -265,9 +265,9 @@ title RAKSHA-NET Frontend :5173
 cd /d "%~dp0frontend"
 if not exist "node_modules" (
     echo First run: installing frontend dependencies ...
-    call npm install
+    call npm ci
     if errorlevel 1 (
-        echo [ERROR] npm install failed.
+        echo [ERROR] npm ci failed.
         pause
         exit /b 1
     )

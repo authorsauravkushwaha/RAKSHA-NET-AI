@@ -97,7 +97,6 @@ export default function RakshaMap({ segments, segmentRisk, hotspots = [], incide
         }).bindPopup(`<strong>${h.name}</strong><br/>Trauma level ${h.trauma_capability} · ED ${h.ed_available ? 'available' : 'NOT available'}${h.is_simulated ? '<br/><em>Simulated facility — not a real hospital</em>' : ''}`).addTo(group);
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [overlayKey]);
 
   return (

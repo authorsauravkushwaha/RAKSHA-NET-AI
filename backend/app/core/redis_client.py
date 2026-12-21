@@ -50,7 +50,9 @@ class InMemoryRedis:
         item = self._get(key)
         return None if item is None else item[0]
 
-    def set(self, key: str, value: Any, ex: int | None = None) -> bool:
+    def set(self, key: str, value: Any, ex: int | None = None, nx: bool = False) -> bool:
+        if nx and self._get(key) is not None:
+            return False
         self._data[key] = (str(value), time.time() + ex if ex else None)
         return True
 

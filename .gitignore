@@ -31,3 +31,7 @@ gateway-buffer.db
 backend/rakshanet.db-shm
 backend/rakshanet.db-wal
 *.tsbuildinfo
+
+# Generated vehicle enrollment credentials
+.vehicle-provision/
+*.secret

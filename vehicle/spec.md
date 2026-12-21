@@ -109,38 +109,38 @@ and the agent's `privacy_mode` nulls `lat`/`lng`. Keep that behaviour in your po
 ## 5. Porting to a new OEM / vehicle platform
 
 ### Step 1 — Register the unit (software enrollment, no flashing)
-Use `scripts/vehicle/provision_vehicle.sh` to mint the device identity and register
-the car's compute as a `sensor_type=vehicle` sensor. It writes a `vehicle.conf` the
-agent reads at boot and runs a local conformance self-check.
+From the enrollment workstation, set `RAKSHA_API` to the approved HTTPS API
+base and load `RAKSHA_AUTH_TOKEN` from an approved credential store. Run:
 
 ```bash
-bash scripts/vehicle/provision_vehicle.sh \
-  --auth-token "$RAKSHA_AUTH_TOKEN" \
-  --code VEH-OEM-001 --name "OEM X sedan IVU" \
-  --segment WB-NH16-KM112-113 --real
+./scripts/vehicle/provision_vehicle.sh --code VEH-OEM-001 --real
 ```
 
+Transfer only the mode-`0600` `.secret` file via an approved channel; never install
+an operator bearer token on the vehicle. Set `RAKSHA_DEVICE_SECRET_FILE`,
+`RAKSHA_BACKEND`, and `RAKSHA_SENSOR_CODE` on the vehicle. Omit `--real` to enroll
+for a synthetic bench session. Device credentials can post only for their own
+unit; non-simulated devices submit `estimated`, not operator-attested `real`.
+
 ### Step 2 — Implement a `SignalSource`
-Read the car's own signals and map them to the event shape:
+Use only an OEM-approved, read-only interface. Package the OEM adapter as a
+trusted Python module with a zero-argument factory returning a `SignalSource`.
+Set `RAKSHA_SIGNAL_ADAPTER=approved_module:create_source` and the corresponding
+`RAKSHA_SIGNAL_SOURCE` (`obd_can` or `gps_imu`). The default CLI has no hardware
+adapter and refuses non-simulated mode without one. See the
+[Linux service template](../deploy/vehicle/README.md) for installation boundaries.
 
-- **OBD-II / CAN bus** → `ObdCanSource` (speed, RPM, throttle, DTCs). Use `method: obd-can`.
-- **GPS + IMU** → `GpsImuSource` (position, heading, accel). Use `method: gps-imu`.
-- **V2X / radar** → map to `event_type` (`near_miss`, `obstacle`, `hazard`).
+### Step 3 — Use HTTPS
 
-If you write a new language binding or a new signal reader, mirror the builder in
-`vehicle/sdk/c/vehicle_protocol.h` / `vehicle/sdk/typescript/src/protocol.ts`: NAN/null
-fields are omitted, strings are length-bounded, and overflow returns a clear error
-(the C builder returns 0 on overflow).
+Vehicle-scoped credentials use HTTPS. Only the local simulated bench flow may
+use loopback HTTP. Device enrollment does not configure MQTT. The agent retries
+with backoff and a bounded in-memory FIFO; it is not durable across restart.
 
-### Step 3 — Choose a transport
-- `HttpsTransport` — `POST /api/v1/telemetry` (default, simplest).
-- `MqttTransport` — `rakshanet/<segment>/<unit>/telemetry` (QoS1) for bandwidth-constrained links.
-Both feed the same provenance gate. The agent keeps an `OfflineQueue` with exponential
-back-off (`backoff_ms`) so events survive outages (store-and-forward ring buffer).
+### Step 4 — Verify reporting
 
-### Step 4 — Heartbeat
-The agent calls `POST /api/v1/sensors/heartbeat` with `metrics.sensor_code` so the
-fleet shows liveness (`online` / `degraded` / `offline`) in the control UI.
+A successful telemetry post updates `last_heartbeat` on the registered unit.
+Integrations can also explicitly report liveness using `POST /api/v1/sensors/heartbeat`
+with `metrics.sensor_code` and the same scoped credential.
 
 ### Step 5 — Conformance + CI
 Emit a sample and run the checker; wire it into CI (see `.github/workflows/ci.yml`
@@ -153,7 +153,7 @@ Emit a sample and run the checker; wire it into CI (see `.github/workflows/ci.ym
 **Python**
 ```bash
 cd vehicle/sdk/python
-python -m pytest tests/ -q          # 9 passing
+python -m pytest tests/ -q
 python emit_samples.py 3 > out.jsonl # sample conformant payloads
 ```
 

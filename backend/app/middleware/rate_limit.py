@@ -58,6 +58,8 @@ class GlobalRateLimitMiddleware(BaseHTTPMiddleware):
         return peer
 
     def _budget(self, path: str) -> tuple[str, int]:
+        if path == "/api/v1/field-reports":
+            return "field-intake", 8
         if path.startswith("/api/v1/auth/"):
             return "auth", self.auth
         if path.startswith("/api/v1/telemetry"):
