@@ -66,7 +66,7 @@ services:
       OTP_API_KEY: ${OTP_API_KEY:-}
       OTP_SENDER_ID: ${OTP_SENDER_ID:-}
       OTP_TEMPLATE_ID: ${OTP_TEMPLATE_ID:-}
-      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}      # true only for a throwaway demo database
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}      # production requires false
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}

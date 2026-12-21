@@ -20,6 +20,8 @@ The static pilot-proposal page is deployed by `.github/workflows/pages.yml` on e
 Pages hosts static files only — the FastAPI backend does not run there (clone-and-run below for the full app).
 
 ## Quick start (local, ~10 minutes, zero hardware)
+Use Python 3.11+ and Node.js 24 LTS.
+
 ```bash
 cp .env.example .env          # dev defaults are safe for local use
 ./scripts/setup.sh            # venv + Python deps + Node deps + DB (SQLite dev default)
@@ -39,6 +41,10 @@ Backend API docs: http://localhost:8000/api/docs
 DISPATCH_PENDING` → Emergency Response page shows the ambulance/hospital recommendation with ETA + route provider
 label → assign → Emergency Console (full-screen dispatcher view) to acknowledge/close → Audit Logs show every action.
 
+## Automaker bench evaluation
+
+The authority demo account opens **Vehicle Pilot**. Check the real local API/database probe, review simulated and non-simulated vehicle registrations separately, and run `./scripts/vehicle/bench-check.sh` for an offline SDK payload smoke test. Follow the [OEM bench evaluation guide](docs/oem-bench-evaluation.md) for evidence to collect before a controlled vehicle pilot. Passing the bench check does not authorize deployment.
+
 ## In-vehicle: installing RAKSHA-NET into a car (software only)
 
 RAKSHA-NET is now fully software — "into the upcoming cars" means deploying the
@@ -53,9 +59,9 @@ and no flashing step**.
   `sensor_type=vehicle` edge node and runs a local conformance self-check.
 - Porting guide: `vehicle/spec.md`. Data-honesty and privacy rails (raw_source=real
   needs provenance; no plate/VIN/face ever leaves the device) are preserved.
-- Run it: `python3 vehicle/sdk/python/run_agent.py` launches the agent on a car's
-  compute (env-configured backend/token/source). The demo fleet already streams
-  `estimated` telemetry (`meta.source="in-vehicle-sdk"`) so the UI shows cars moving.
+- Run it: `python3 vehicle/sdk/python/run_agent.py` launches the reference agent.
+  Use an enrolled per-vehicle secret and supply a reviewed OEM adapter for real hardware.
+  See the [Linux release template and remaining approval gates](deploy/vehicle/README.md).
 
 ## With Docker
 ```bash
@@ -142,3 +148,17 @@ MIT — see [`LICENSE`](LICENSE). The licence text is followed by a safety notic
 decision support, not a validated safety system.
 Maps © OpenStreetMap contributors (ODbL). Bundled corridor geography is demonstration data.
 This repository implies **no government endorsement** (NHAI/PWD/MoRTH/police) of any kind.
+
+### Odisha safety map and public field reporting
+
+Open `/odisha-safety` to browse the statewide road basemap and report a hazard
+or gateway validation observation without signing in. Urgent flags prioritize
+review; they do not page emergency services. Authorized road staff use **Field
+Report Review** to corroborate and publish short-lived road advisories. Gateway
+evidence remains private to authorized reviewers and does not confer release
+approval. Do not expose the local demo accounts to public intake.
+
+The map uses OpenStreetMap as geographic context. It does not claim a complete
+or live inventory of official black spots. Its links take you to the official
+Odisha district/year lookup and national MoRTH portal. A blank map is not a
+clearance to travel. Verify current conditions through official sources.

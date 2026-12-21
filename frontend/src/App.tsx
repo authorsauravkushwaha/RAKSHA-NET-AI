@@ -4,6 +4,9 @@ import { useAuth, homeRouteFor } from './contexts/AuthContext';
 import type { RoleName } from './lib/types';
 import Layout from './components/Layout';
 import Login from './pages/Login';
+import OdishaSafety from './pages/OdishaSafety';
+import FieldReview from './pages/authority/FieldReview';
+import VehiclePilot from './pages/authority/VehiclePilot';
 import Overview from './pages/authority/Overview';
 import LiveMonitoring from './pages/authority/LiveMonitoring';
 import RiskMap from './pages/authority/RiskMap';
@@ -36,10 +39,13 @@ export default function App() {
   const { user, loading } = useAuth();
   return (
     <Routes>
+      <Route path="/odisha-safety" element={<OdishaSafety />} />
       <Route path="/login" element={loading ? <div className="flex h-screen items-center justify-center bg-shell text-inkdim">Loading…</div> : user ? <Navigate to={homeRouteFor(user.role)} replace /> : <Login />} />
 
       {/* Authority / admin control centre */}
       <Route element={<RequireRole roles={['SYSTEM_ADMIN', 'AUTHORITY', 'DISPATCHER', 'ANALYST', 'PARAMEDIC']}><Layout /></RequireRole>}>
+        <Route path="/authority/field-reports" element={<RequireRole roles={['SYSTEM_ADMIN', 'AUTHORITY']}><FieldReview /></RequireRole>} />
+        <Route path="/authority/vehicle-pilot" element={<RequireRole roles={['SYSTEM_ADMIN', 'AUTHORITY', 'DISPATCHER']}><VehiclePilot /></RequireRole>} />
         <Route path="/authority/overview" element={<Overview />} />
         <Route path="/authority/monitor" element={<LiveMonitoring />} />
         <Route path="/authority/map" element={<RiskMap />} />

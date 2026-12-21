@@ -82,6 +82,8 @@ export function homeRouteFor(role: RoleName | null | undefined): string {
     case 'DRIVER': return '/driver';
     case 'DISPATCHER':
     case 'PARAMEDIC': return '/emergency';
+    case 'SYSTEM_ADMIN':
+    case 'AUTHORITY': return '/authority/vehicle-pilot';
     default: return '/authority/overview';
   }
 }

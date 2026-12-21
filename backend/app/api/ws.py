@@ -12,10 +12,12 @@ import json
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 
+from app.api.deps import account_enabled
 from app.core.database import SessionLocal
 from app.core.roles import has_permission
 from app.core.security import decode_token
-from app.models import Alert, CrashIncident, TelemetryEvent
+from app.models import Alert, CrashIncident, TelemetryEvent, User
+from app.services import sessions
 from app.services.serialize import alert as alert_json, ts
 
 router = APIRouter(tags=["realtime"])
@@ -28,8 +30,15 @@ async def monitoring_ws(websocket: WebSocket):
     if not payload:
         await websocket.close(code=4401, reason="Invalid token")
         return
+    with SessionLocal() as db:
+        user = db.get(User, payload.get("sub")) if payload.get("sub") else None
+        allowed = account_enabled(user) and not sessions.is_access_revoked(payload.get("jti"))
+        role = user.role.name if allowed and user.role else ""
+    if not allowed:
+        await websocket.close(code=4401, reason="Account unavailable")
+        return
     # Incident coordinates are sensitive: only roles with incidents:read see them.
-    show_incidents = has_permission(payload.get("role", ""), "incidents:read")
+    show_incidents = has_permission(role, "incidents:read")
     await websocket.accept()
     last_alert_ts = None
     last_incident_ts = None

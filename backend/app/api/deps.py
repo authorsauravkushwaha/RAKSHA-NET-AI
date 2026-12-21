@@ -7,6 +7,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.redis_client import RedisUnavailable, get_redis
 from app.core.roles import has_permission
@@ -39,6 +40,15 @@ def rate_limit(request: Request) -> None:
                             detail="Rate limit exceeded — slow down")
 
 
+def account_enabled(user: User | None) -> bool:
+    if user is None or not user.is_active:
+        return False
+    settings = get_settings()
+    return not user.email.lower().endswith("@raksha-net.demo") or (
+        settings.seed_demo_data and not settings.is_production
+    )
+
+
 def get_current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: Session = Depends(get_db),
@@ -49,7 +59,7 @@ def get_current_user(
     if not payload:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
     user = db.query(User).filter_by(id=payload.get("sub")).first()
-    if not user or not user.is_active:
+    if not account_enabled(user):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found or deactivated")
     if session_service.is_access_revoked(payload.get("jti")):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session revoked — sign in again")

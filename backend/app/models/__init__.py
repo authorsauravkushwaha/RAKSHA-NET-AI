@@ -417,3 +417,20 @@ class ConsentRecord(Base):
     granted = Column(Boolean, default=False, nullable=False)
     ip_address = Column(String(64), default="")
     created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class FieldReport(Base):
+    __tablename__ = "field_reports"
+    id = Column(String(36), primary_key=True, default=uuid_str)
+    kind = Column(String(24), nullable=False)
+    category = Column(String(24), nullable=False)
+    location = Column(String(120), nullable=False)
+    details = Column(Text, nullable=False)
+    urgent = Column(Boolean, nullable=False)
+    lat = Column(Float)
+    lng = Column(Float)
+    status = Column(String(16), nullable=False, default="pending")
+    review_note = Column(String(300))
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    expires_at = Column(DateTime(timezone=True))
+    __table_args__ = (Index("ix_field_reports_status_created", "status", "created_at"),)

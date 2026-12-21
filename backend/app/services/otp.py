@@ -5,7 +5,7 @@ Guarantees:
   * 6-digit code, TTL (default 300 s), single-use.
   * Max verify attempts per challenge (default 5) — brute-force lockout.
   * Per-target request cap (default 5/hour) + resend cooldown (default 60 s).
-  * Codes stored as salted SHA-256 hashes — a Redis dump does not leak live OTPs.
+  * Codes stored as keyed digests rather than plaintext.
   * Delivery is pluggable: provider "log" (default, dev) prints the code to the
     server log and — only outside production — echoes it as `dev_otp` in the
     API response so demos work without an SMS gateway. Provider "sms" is a
@@ -13,9 +13,10 @@ Guarantees:
 """
 from __future__ import annotations
 
-import hashlib
+import hmac
 import logging
 import secrets
+from threading import Lock
 from datetime import datetime, timezone
 
 from app.core.config import get_settings
@@ -23,6 +24,7 @@ from app.core.redis_client import get_redis
 from app.services import otp_delivery
 
 log = logging.getLogger("rakshanet.otp")
+_preview_verify_lock = Lock()
 
 
 class OTPError(Exception):
@@ -33,7 +35,7 @@ class OTPError(Exception):
 
 
 def _hash_code(target: str, code: str) -> str:
-    return hashlib.sha256(f"{target}:{code}:raksha-otp-v1".encode()).hexdigest()
+    return hmac.digest(get_settings().secret_key.encode(), f"raksha-otp-v2:{target}:{code}".encode(), "sha256").hex()
 
 
 def _key(purpose: str, target: str) -> str:
@@ -46,6 +48,8 @@ def delivery_provider() -> str:
 
 def request_otp(target: str, purpose: str = "login") -> dict:
     settings = get_settings()
+    if settings.otp_provider == "log" and (settings.is_production or not settings.seed_demo_data):
+        raise OTPError("SMS delivery is not configured", 503)
     redis = get_redis()
     clean = target.strip().lower()
     if not clean or len(clean) < 5:
@@ -59,50 +63,83 @@ def request_otp(target: str, purpose: str = "login") -> dict:
         raise OTPError("Too many OTP requests — try again later", 429)
 
     cooldown_key = f"otp:cooldown:{purpose}:{clean}"
-    if redis.get(cooldown_key):
+    if settings.otp_resend_cooldown_seconds > 0 and not redis.set(
+        cooldown_key, "1", ex=settings.otp_resend_cooldown_seconds, nx=True
+    ):
         raise OTPError("OTP already sent — wait before requesting another", 429)
 
     code = f"{secrets.randbelow(1000000):06d}"
     redis.setex(_key(purpose, clean), settings.otp_ttl_seconds,
                 f"{_hash_code(clean, code)}|0")  # hash|attempts
-    if settings.otp_resend_cooldown_seconds > 0:  # fakeredis requires TTL >= 1
-        redis.setex(cooldown_key, settings.otp_resend_cooldown_seconds, "1")
 
     try:
         result = otp_delivery.send_otp(clean, code, purpose, settings.otp_ttl_seconds)
     except otp_delivery.DeliveryError as exc:
         # Do not leave a live code behind if nobody received it.
         redis.delete(_key(purpose, clean), cooldown_key)
-        log.error("OTP delivery failed for %s: %s", clean, exc)
+        log.warning("OTP delivery failed via %s (%s)", settings.otp_provider, type(exc).__name__)
         raise OTPError("Could not deliver the one-time code; try again or contact support", 502)
     delivered_via = f"{result.provider} ({result.channel})"
 
     payload = {"message": "OTP sent", "delivery": delivered_via,
                "expires_in_seconds": settings.otp_ttl_seconds}
-    if not settings.is_production:
+    if result.provider == "log" and not settings.is_production:
         payload["dev_otp"] = code  # explicit dev-only channel; absent in production
     return payload
 
 
-def verify_otp(target: str, code: str, purpose: str = "login") -> bool:
-    settings = get_settings()
-    redis = get_redis()
-    clean = target.strip().lower()
-    key = _key(purpose, clean)
-    raw = redis.get(key)
+def _check_challenge(raw: str | None, target: str, code: str, max_attempts: int) -> tuple[str | None, OTPError | None]:
     if not raw:
-        raise OTPError("OTP invalid or expired", 400)
+        return None, OTPError("OTP invalid or expired", 400)
     try:
         stored_hash, attempts_s = str(raw).split("|", 1)
         attempts = int(attempts_s)
     except ValueError:
-        redis.delete(key)
-        raise OTPError("OTP invalid — request a new one", 400)
-    if attempts >= settings.otp_max_attempts:
-        redis.delete(key)
-        raise OTPError("Too many attempts — OTP locked; request a new one", 429)
-    if not secrets.compare_digest(stored_hash, _hash_code(clean, code.strip())):
-        redis.setex(key, settings.otp_ttl_seconds, f"{stored_hash}|{attempts + 1}")
-        raise OTPError("OTP incorrect", 400)
-    redis.delete(key)  # single-use
+        return None, OTPError("OTP invalid — request a new one", 400)
+    if attempts >= max_attempts:
+        return None, OTPError("Too many attempts — OTP locked; request a new one", 429)
+    if not secrets.compare_digest(stored_hash, _hash_code(target, code.strip())):
+        return f"{stored_hash}|{attempts + 1}", OTPError("OTP incorrect", 400)
+    return None, None
+
+
+def verify_otp(target: str, code: str, purpose: str = "login") -> bool:
+    from redis.exceptions import WatchError
+
+    settings = get_settings()
+    if settings.otp_provider == "log" and (settings.is_production or not settings.seed_demo_data):
+        raise OTPError("SMS delivery is not configured", 503)
+    redis = get_redis()
+    clean = target.strip().lower()
+    key = _key(purpose, clean)
+    if hasattr(redis, "pipeline"):
+        for _ in range(5):
+            try:
+                with redis.pipeline() as pipe:
+                    pipe.watch(key)
+                    updated, error = _check_challenge(pipe.get(key), clean, code, settings.otp_max_attempts)
+                    pipe.multi()
+                    if updated is None:
+                        pipe.delete(key)
+                    else:
+                        pipe.set(key, updated, keepttl=True)
+                    pipe.execute()
+                if error:
+                    raise error
+                return True
+            except WatchError:
+                continue
+        raise OTPError("Please try verifying again", 409)
+
+    # In-memory fallback is for disposable development previews only.
+    with _preview_verify_lock:
+        updated, error = _check_challenge(redis.get(key), clean, code, settings.otp_max_attempts)
+        if updated is None:
+            redis.delete(key)
+        else:
+            ttl = redis.ttl(key)
+            if ttl > 0:
+                redis.setex(key, ttl, updated)
+        if error:
+            raise error
     return True

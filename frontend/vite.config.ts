@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
@@ -6,9 +6,10 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 5173,
-    allowedHosts: true,   // sandbox preview proxies to an ephemeral host
+    strictPort: true,
+    allowedHosts: ['.e2b.app'],
     proxy: {
-      '/api': { target: 'http://localhost:8000', changeOrigin: true, ws: true },
+      '/api': { target: 'http://127.0.0.1:8000', changeOrigin: true, ws: true },
     },
   },
   test: {
@@ -16,4 +17,4 @@ export default defineConfig({
     globals: true,
     setupFiles: './src/test/setup.ts',
   },
-} as never);
+});

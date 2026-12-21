@@ -8,11 +8,12 @@ and flips the provenance ledger.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 import pytest
 
-REPO = "/home/user/RAKSHA-NET-AI"
-sys.path.insert(0, f"{REPO}/scripts/pilot")
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "scripts/pilot"))
 import run_pilot  # noqa: E402
 
 
@@ -105,3 +106,39 @@ def test_vehicle_convoy_scenario_streams_estimated_telemetry(client):
         assert all('"source": "in-vehicle-sdk"' in (r.meta or "") for r in rows)
     finally:
         db.close()
+
+
+def test_vehicle_credential_lifecycle_and_scope(client, authority_token):
+    from uuid import uuid4
+
+
+    operator = {"Authorization": f"Bearer {authority_token}"}
+    code = f"VEH-{uuid4().hex[:12]}"
+    response = client.post("/api/v1/sensors", headers=operator, json={
+        "code": code, "name": "Test vehicle unit", "sensor_type": "vehicle",
+        "lat": 0, "lng": 0, "is_simulated": False,
+    })
+    assert response.status_code == 201, response.text
+    uri = f"/api/v1/sensors/{response.json()['sensor']['id']}/device-credential"
+    issued = client.post(uri, headers=operator)
+    assert issued.status_code == 201, issued.text
+    vehicle = {"X-Device-Secret": issued.json()["device_secret"]}
+    telemetry = {"sensor_code": code, "raw_source": "estimated", "speed_kmh": 20}
+    heartbeat = {"status": "online", "metrics": {"sensor_code": code}}
+    assert client.post("/api/v1/telemetry", headers=vehicle, json=telemetry).status_code == 201
+    assert client.post("/api/v1/sensors/heartbeat", headers=vehicle, json=heartbeat).status_code == 202
+    assert client.get("/api/v1/sensors", headers=vehicle).status_code == 401
+    assert client.post(uri, headers=vehicle).status_code == 401
+    assert client.post("/api/v1/telemetry", headers=vehicle, json={**telemetry, "raw_source": "real"}).status_code == 403
+    assert client.post("/api/v1/telemetry", headers=vehicle, json={**telemetry, "sensor_code": "UNKNOWN-CODE"}).status_code == 403
+    assert client.post("/api/v1/sensors/heartbeat", headers=vehicle, json={"metrics": {"sensor_code": "UNKNOWN-CODE"}}).status_code == 403
+    assert client.post("/api/v1/telemetry", headers=vehicle, json={**telemetry, "road_segment_code": "OVERRIDE"}).status_code == 403
+
+    rotation = client.post(uri + "?rotate=true", headers=operator)
+    assert rotation.status_code == 201, rotation.text
+    new_vehicle = {"X-Device-Secret": rotation.json()["device_secret"]}
+    assert client.post("/api/v1/telemetry", headers=vehicle, json=telemetry).status_code == 403
+    assert client.post("/api/v1/telemetry", headers=new_vehicle, json=telemetry).status_code == 201
+    assert client.delete(uri, headers=operator).status_code == 200
+    assert client.post("/api/v1/telemetry", headers=new_vehicle, json=telemetry).status_code == 403
+    assert client.post("/api/v1/sensors/heartbeat", headers=new_vehicle, json=heartbeat).status_code == 403

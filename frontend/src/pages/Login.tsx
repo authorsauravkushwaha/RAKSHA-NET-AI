@@ -1,27 +1,18 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth, homeRouteFor } from '../contexts/AuthContext';
 import { ApiError } from '../lib/api';
 import type { RoleName } from '../lib/types';
-
-const DEMO_ACCOUNTS = [
-  { role: 'Authority', email: 'authority@raksha-net.demo', password: 'Authority@Raksha123' },
-  { role: 'Dispatcher', email: 'dispatcher@raksha-net.demo', password: 'Dispatch@Raksha123' },
-  { role: 'System Admin', email: 'admin@raksha-net.demo', password: 'Admin@Raksha123' },
-  { role: 'Driver', email: 'driver@raksha-net.demo', password: 'Driver@Raksha123' },
-  { role: 'Analyst', email: 'analyst@raksha-net.demo', password: 'Analyst@Raksha123' },
-  { role: 'Paramedic', email: 'paramedic@raksha-net.demo', password: 'Paramedic@Raksha123' },
-];
 
 type Mode = 'password' | 'otp';
 
 export default function Login() {
   const { login, requestOtp, otpLogin } = useAuth();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<Mode>('password');
-  const [email, setEmail] = useState('authority@raksha-net.demo');
-  const [password, setPassword] = useState('Authority@Raksha123');
-  const [otpTarget, setOtpTarget] = useState('+919830000005');
+  const [mode, setMode] = useState<Mode>('otp');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [otpTarget, setOtpTarget] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState<{ delivery: string; expires_in_seconds: number; dev_otp?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -104,13 +95,14 @@ export default function Login() {
           {/* Form panel */}
           <div className="p-6">
             <h2 className="text-lg font-semibold">Sign in</h2>
-            <p className="mt-0.5 text-xs text-inkdim">Authorized personnel only. Actions are audit-logged.</p>
+            <Link className="mt-1 inline-block text-sm text-cyan-300" to="/odisha-safety">Odisha safety map and public reporting</Link>
+            <p className="mt-0.5 text-xs text-inkdim">Drivers can sign in or create an account with a mobile number. Staff use their assigned credentials.</p>
 
             <div role="tablist" aria-label="Sign-in method" className="mt-4 grid grid-cols-2 gap-1 rounded-lg border border-edge bg-panel2 p-1 text-[11px] font-bold uppercase tracking-widest">
-              {(['password', 'otp'] as Mode[]).map((m) => (
+              {(['otp', 'password'] as Mode[]).map((m) => (
                 <button key={m} role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setError(null); }}
                   className={`rounded-md py-2 transition-colors ${mode === m ? 'bg-cyan-400/15 text-cyan-300 ring-1 ring-cyan-400/40' : 'text-inkdim hover:text-ink'}`}>
-                  {m === 'password' ? 'Password' : 'OTP'}
+                  {m === 'password' ? 'Staff password' : 'Driver SMS code'}
                 </button>
               ))}
             </div>
@@ -140,13 +132,14 @@ export default function Login() {
             {mode === 'otp' && (
             <form onSubmit={verifyOtpAndSignIn} className="mt-4 space-y-4">
               <div>
-                <label htmlFor="otp-target" className="mb-1 block text-[10px] font-bold uppercase tracking-widest text-inkdim">Registered phone or email</label>
-                <input id="otp-target" type="text" required autoComplete="tel" value={otpTarget}
+                <label htmlFor="otp-target" className="mb-1 block text-[10px] font-bold uppercase tracking-widest text-inkdim">Mobile number</label>
+                <input id="otp-target" type="tel" required autoComplete="tel" value={otpTarget}
                   onChange={(e) => setOtpTarget(e.target.value)}
-                  className="w-full rounded-lg border border-edge bg-panel2 px-3 py-2 text-sm outline-none focus:border-accent" placeholder="+919830000005" />
+                  className="w-full rounded-lg border border-edge bg-panel2 px-3 py-2 text-sm outline-none focus:border-accent" placeholder="10-digit number or +country code" disabled={Boolean(otpSent)} />
               </div>
+              {error && !otpSent && <p role="alert" className="text-sm text-red-300">{error}</p>}
               {!otpSent ? (
-                <button type="button" onClick={sendOtp} disabled={busy}
+                <button type="button" onClick={sendOtp} disabled={busy || !otpTarget.trim()}
                   className="w-full rounded-lg border border-emerald-400/40 bg-emerald-400/10 py-2.5 text-sm font-bold uppercase tracking-widest text-emerald-300 transition-colors hover:bg-emerald-400/20 disabled:opacity-50">
                   {busy ? 'Sending…' : 'Send one-time code'}
                 </button>
@@ -167,25 +160,13 @@ export default function Login() {
                     className="w-full rounded-lg border border-emerald-400/40 bg-emerald-400/10 py-2.5 text-sm font-bold uppercase tracking-widest text-emerald-300 transition-colors hover:bg-emerald-400/20 disabled:opacity-50">
                     {busy ? 'Verifying…' : 'Verify & enter'}
                   </button>
-                  <button type="button" onClick={() => { setOtpSent(null); setOtpCode(''); }} className="w-full text-center text-[10px] uppercase tracking-widest text-inkdim hover:text-ink">Use a different number</button>
+                  <button type="button" onClick={() => { setOtpSent(null); setOtpCode(''); }} disabled={busy} className="w-full text-center text-[10px] uppercase tracking-widest text-inkdim hover:text-ink">Change number or request another code</button>
                 </>
               )}
             </form>
             )}
 
-            <div className="mt-5">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-inkdim">Demo accounts (simulation)</p>
-              <div className="mt-2 grid grid-cols-2 gap-1.5">
-                {DEMO_ACCOUNTS.map((a) => (
-                  <button key={a.email} type="button"
-                    onClick={() => { setEmail(a.email); setPassword(a.password); }}
-                    className="rounded-md border border-edge bg-panel2 px-2 py-1.5 text-left transition-colors hover:border-accent/50">
-                    <span className="block text-[10px] font-bold text-accent">{a.role}</span>
-                    <span className="block truncate text-[9px] text-inkdim">{a.email}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+
           </div>
         </div>
       </div>

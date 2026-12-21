@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any, Literal
 
@@ -31,14 +32,20 @@ class RefreshRequest(BaseModel):
 
 
 def _otp_target(v: str) -> str:
-    v = v.strip().lower()
-    if len(v) < 5 or len(v) > 64:
-        raise ValueError("Provide a valid phone number or email")
+    if len(v) > 40:
+        raise ValueError("Enter a mobile number with its country code")
+    v = re.sub(r"[ ()-]", "", v.strip())
+    if re.fullmatch(r"[6-9][0-9]{9}", v):
+        v = "+91" + v
+    elif re.fullmatch(r"91[6-9][0-9]{9}", v):
+        v = "+" + v
+    if not re.fullmatch(r"\+[1-9][0-9]{7,14}", v):
+        raise ValueError("Enter an Indian mobile number or an international number beginning with +")
     return v
 
 
 class OtpRequestBody(BaseModel):
-    target: str                                   # phone (+91…) or email
+    target: str                                   # canonical international phone
     purpose: Literal["login"] = "login"
 
     _check = field_validator("target")(_otp_target)  # type: ignore[assignment]

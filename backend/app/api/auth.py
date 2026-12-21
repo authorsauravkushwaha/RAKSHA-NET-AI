@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import secrets
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import bearer, client_ip, get_current_user, rate_limit
+from app.api.deps import account_enabled, bearer, client_ip, get_current_user, rate_limit
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.roles import ROLE_PERMISSIONS
@@ -71,21 +72,23 @@ def otp_verify(body: OtpVerifyBody, request: Request, response: Response,
         otp_service.verify_otp(body.target, body.code, body.purpose)
     except otp_service.OTPError as exc:
         raise HTTPException(exc.status_code, exc.message)
-    target = body.target.strip().lower()
-    user = db.query(User).filter((User.email == target) | (User.phone == target)).first()
+    target = body.target
+    # Never attach a verified phone to a password account that claimed it during signup.
+    # Use a dedicated internal identity; short display suffixes are not unique.
+    handle = "driver-" + target[-4:]
+    identity = hashlib.sha256(target.encode()).hexdigest()
+    email = f"{identity}@phone.raksha-net.invalid"
+    user = db.query(User).filter_by(email=email).first()
     if user is None:
-        # Mirror public registration: OTP-first signups are DRIVER (least privilege).
         role = db.query(Role).filter_by(name="DRIVER").first()
-        handle = target.split("@")[0][:40] if "@" in target else f"driver-{target[-4:]}"
-        user = User(email=target if "@" in target else f"{handle}@otp.raksha-net.demo",
-                    full_name=handle.replace(".", " ").title(),
+        user = User(email=email, full_name=handle.title(),
                     hashed_password=hash_password(secrets.token_urlsafe(24)),
-                    role_id=role.id, phone=target if "@" not in target else "", is_active=True)
+                    role_id=role.id, phone=target, is_active=True)
         db.add(user)
         db.flush()
         write_audit(db, user.id, "auth.otp_signup", "user", user.id, {"via": body.purpose}, client_ip(request))
-    if not user.is_active:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Account deactivated")
+    if not account_enabled(user) or user.role.name != "DRIVER" or user.phone != target:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Phone sign-in is available only for driver accounts")
     user.last_login = datetime.now(timezone.utc)
     write_audit(db, user.id, "auth.otp_login", "user", user.id, {}, client_ip(request))
     db.commit()
@@ -96,6 +99,8 @@ def otp_verify(body: OtpVerifyBody, request: Request, response: Response,
 def register(body: RegisterRequest, request: Request, db: Session = Depends(get_db)):
     """Public self-registration always creates a DRIVER account (least privilege).
     Elevated roles are granted by SYSTEM_ADMIN via /users."""
+    if body.email.lower().endswith(("@phone.raksha-net.invalid", "@raksha-net.demo")):
+        raise HTTPException(422, "Email domain is reserved")
     if db.query(User).filter_by(email=body.email.lower()).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
     role = db.query(Role).filter_by(name="DRIVER").first()
@@ -113,7 +118,7 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
 def login(body: LoginRequest, request: Request, response: Response,
           db: Session = Depends(get_db)):
     user = db.query(User).filter_by(email=body.email.lower()).first()
-    if not user or not verify_password(body.password, user.hashed_password):
+    if not account_enabled(user) or not verify_password(body.password, user.hashed_password):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Account deactivated")
@@ -134,7 +139,7 @@ def refresh(request: Request, response: Response,
     if not payload:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired refresh token")
     user = db.query(User).filter_by(id=payload.get("sub")).first()
-    if not user or not user.is_active:
+    if not account_enabled(user):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found or deactivated")
     jti = payload.get("jti")
     if not session_service.is_refresh_live(user.id, jti):

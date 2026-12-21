@@ -1,0 +1,13 @@
+.git
+.venv
+.cache
+**/node_modules
+**/dist
+**/__pycache__
+**/.env
+**/.env.local
+**/*.secret
+**/*.db
+**/*.db-shm
+**/*.db-wal
+.vehicle-provision

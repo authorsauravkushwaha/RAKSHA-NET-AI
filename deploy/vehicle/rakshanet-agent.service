@@ -1,0 +1,34 @@
+# Example for a Linux gateway with systemd and an OEM-approved Python adapter.
+# The config/adapter is platform-specific; do not enable this without review.
+[Unit]
+Description=RAKSHA-NET read-only vehicle telemetry agent
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=rakshanet-agent
+Group=rakshanet-agent
+EnvironmentFile=/etc/rakshanet-agent/agent.env
+LoadCredential=vehicle-secret:/etc/rakshanet-agent/vehicle.secret
+Environment=RAKSHA_DEVICE_SECRET_FILE=%d/vehicle-secret
+ExecStart=/opt/rakshanet-agent/venv/bin/python -B /opt/rakshanet-agent/run_agent.py --iterations 0
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
